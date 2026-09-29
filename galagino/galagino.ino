@@ -782,9 +782,13 @@ _1942_END
 #endif
    
 #ifdef ENABLE_GALAGA
-  /* the screen is only updated every second frame, scroll speed is thus doubled */
+  // At half video rate, advance the stars for both emulated frames.
   static const signed char speeds[8] = { -1, -2, -3, 0, 3, 2, 1, 0 };
+#ifdef VIDEO_HALF_RATE
   stars_scroll_y += 2*speeds[starcontrol & 7];
+#else
+  stars_scroll_y += speeds[starcontrol & 7];
+#endif
 #endif
 }
 
@@ -796,6 +800,15 @@ void emulation_task(void *p) {
 }
 
 void setup() {
+#ifdef RGB_LED_RED_PIN
+  digitalWrite(RGB_LED_RED_PIN, HIGH);
+  digitalWrite(RGB_LED_GREEN_PIN, HIGH);
+  digitalWrite(RGB_LED_BLUE_PIN, HIGH);
+  pinMode(RGB_LED_RED_PIN, OUTPUT);
+  pinMode(RGB_LED_GREEN_PIN, OUTPUT);
+  pinMode(RGB_LED_BLUE_PIN, OUTPUT);
+#endif
+
   Serial.begin(115200);
   Serial.println("Galagino"); 
 

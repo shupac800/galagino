@@ -56,18 +56,19 @@
 #define TFT_X_OFFSET 48
 #define TFT_Y_OFFSET 96
 
-// scale the game to the full panel width (320x411), offsets above are then unused
-#define TFT_SCALE
+// Keep the native 224x288 image for 60 Hz updates at 80 MHz SPI.
+// Define TFT_SCALE to fill the panel width (320x411) at roughly 30 Hz instead.
+// #define TFT_SCALE
 
 // audio config
 #define MASTER_VOLUME 64 // master volume scaler, default 64 (max), range 1-64
 #define SND_LEFT_CHANNEL // Use GPIO 26 for audio
 #define SND_EN_PIN 4     // audio amplifier enable, active low
 
-// on-board RGB LED alternates red/green at 4 Hz as a heartbeat, undefine to disable
-#define HEARTBEAT_RED_PIN   22
-#define HEARTBEAT_GREEN_PIN 16
-#define HEARTBEAT_PERIOD_MS 125
+// On-board RGB LED is active low; setup drives every channel high to keep it off.
+#define RGB_LED_RED_PIN   22
+#define RGB_LED_GREEN_PIN 16
+#define RGB_LED_BLUE_PIN  17
 
 #define NUNCHUCK_INPUT
 
