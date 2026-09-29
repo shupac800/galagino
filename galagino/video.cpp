@@ -51,11 +51,34 @@ static spi_device_interface_config_t if_cfg {
 #define TFT_HEIGHT 320
 #endif
 
+#ifdef TFT_SCALE
+// the 224x288 game screen is scaled uniformly by TFT_WIDTH/224 to fill the
+// panel width and is centered vertically
+#define SCALED_H          ((288*TFT_WIDTH)/224)
+#define SCALED_Y_OFFSET   ((TFT_HEIGHT-SCALED_H)/2)
+// max number of output lines a single 8 pixel high tile row expands to
+#define SCALED_ROW_LINES  ((8*TFT_WIDTH+223)/224)
+#define MAX_TRANSFER      (TFT_WIDTH * SCALED_ROW_LINES * 2)
+#if TFT_WIDTH > 320
+#error "TFT_SCALE supports panels up to 320 pixels wide"
+#endif
+#else
+#define MAX_TRANSFER      (224 * 8 * 2) // one complete 8x8 tile row at 16 bpp
+#endif
+
+// all unused pins must be -1. Otherwise they default to GPIO0 which e.g.
+// prevents the use of the faster IOMUX pins
 spi_bus_config_t bus_cfg{
     .mosi_io_num = TFT_MOSI,
     .miso_io_num = TFT_MISO,
     .sclk_io_num = TFT_SCLK,
-    .max_transfer_sz = 224 * 8 * 2, // one complete 8x8 tile row at 16 bpp
+    .quadwp_io_num = -1,
+    .quadhd_io_num = -1,
+    .data4_io_num = -1,
+    .data5_io_num = -1,
+    .data6_io_num = -1,
+    .data7_io_num = -1,
+    .max_transfer_sz = MAX_TRANSFER,
     .flags = SPICOMMON_BUSFLAG_MASTER,
 };
 
@@ -158,10 +181,24 @@ Video::Video() {
   // allocate a background buffer which is kept untouched during DMA transfer
   dma_buffer = (unsigned char*)heap_caps_malloc(224*8*2, MALLOC_CAP_DMA);
 
-  // 40Mhz is max possible rate with esp32
+#ifdef TFT_SCALE
+  // two buffers for scaled tile rows, one is being filled while the other is transferred
+  for(int i=0;i<2;i++)
+    scale_buffer[i] = (uint16_t*)heap_caps_malloc(MAX_TRANSFER, MALLOC_CAP_DMA);
+
+  // source pixel for each output column
+  for(int x=0;x<TFT_WIDTH;x++)
+    scale_xmap[x] = (x*224)/TFT_WIDTH;
+#endif
+
+  // 40Mhz is max possible rate with esp32 via the GPIO matrix, 80Mhz
+  // requires the display to be connected to the IOMUX pins of the SPI host
   // 40Mhz = 2.5MPix/s. A frame has 64512 pixels
   // -> max 38 frames/s = 25.8ms/frame
-#ifdef VSPI_HOST
+#if defined(TFT_SPI_HOST)
+  spi_bus_initialize(TFT_SPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO);
+  spi_bus_add_device(TFT_SPI_HOST, &if_cfg, &handle);
+#elif defined(VSPI_HOST)
   spi_bus_initialize(VSPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO);
   spi_bus_add_device(VSPI_HOST, &if_cfg, &handle);
 #else  
@@ -207,8 +244,13 @@ void Video::begin(void) {
     spi_device_transmit(handle, &transaction);
   }
 
+#ifdef TFT_SCALE
+  // set active screen area to the scaled game screen
+  setAddrWindow(0, SCALED_Y_OFFSET, TFT_WIDTH, SCALED_H);
+#else
   // set active screen area to centered 224x288 pixels
   setAddrWindow(TFT_X_OFFSET, TFT_Y_OFFSET, 224, 288);
+#endif
 
   // enable backlight if pin is specified
 #ifdef TFT_BL
@@ -237,6 +279,55 @@ void Video::write(uint16_t *colors, uint32_t len) {
     printf("[ERROR] SPI device queue trans failed: %d\n", e);
 
   dma_active = 1;
+}
+
+// write one 224x8 tile row, the rows of a frame must be written in order 0..35
+void Video::writeRow(uint16_t *colors, int row) {
+#ifndef TFT_SCALE
+  write(colors, 224*8);
+#else
+  static int idx = 0;        // buffer to be filled next
+  static int in_flight = 0;  // number of queued transactions
+
+  // the buffer to be filled was used two transfers ago, make sure that one is done
+  if(in_flight == 2) {
+    spi_transaction_t* r_trans;
+    esp_err_t e = spi_device_get_trans_result(handle, &r_trans, portMAX_DELAY);
+    if (e != ESP_OK)
+      printf("[ERROR] SPI device get trans result failed: %d\n", e);
+    in_flight--;
+  }
+
+  // output lines covered by this tile row
+  int y0 = (8*row*TFT_WIDTH + 223)/224;
+  int y1 = (8*(row+1)*TFT_WIDTH + 223)/224;
+  if(y1 > SCALED_H) y1 = SCALED_H;
+
+  // nearest neighbour scaling, repeated lines are copied
+  uint16_t *dst = scale_buffer[idx];
+  int last_src = -1;
+  for(int y=y0;y<y1;y++, dst += TFT_WIDTH) {
+    int src_line = (y*224)/TFT_WIDTH - 8*row;
+    if(src_line == last_src)
+      memcpy(dst, dst - TFT_WIDTH, 2*TFT_WIDTH);
+    else {
+      const uint16_t *src = colors + 224*src_line;
+      for(int x=0;x<TFT_WIDTH;x++)
+        dst[x] = src[scale_xmap[x]];
+    }
+    last_src = src_line;
+  }
+
+  memset(&scale_trans[idx], 0, sizeof(spi_transaction_t));
+  scale_trans[idx].length = 16*TFT_WIDTH*(y1-y0); // Length in bits
+  scale_trans[idx].tx_buffer = scale_buffer[idx];
+  esp_err_t e = spi_device_queue_trans(handle, &scale_trans[idx], portMAX_DELAY);
+  if (e != ESP_OK)
+    printf("[ERROR] SPI device queue trans failed: %d\n", e);
+
+  in_flight++;
+  idx ^= 1;
+#endif
 }
 
 void Video::sendCommand(uint8_t commandByte, uint8_t *dataBytes, uint8_t numDataBytes) {

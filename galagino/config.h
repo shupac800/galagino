@@ -36,7 +36,8 @@
 #if defined(E32R35T_CONF)
 
 // video config
-#define TFT_SPICLK 40000000 // 40 Mhz
+#define TFT_SPICLK 80000000   // 80 Mhz, requires the IOMUX pins of the SPI host
+#define TFT_SPI_HOST HSPI_HOST // IO12-15 are the HSPI IOMUX pins
 
 #define TFT_MISO 12
 #define TFT_MOSI 13
@@ -54,6 +55,9 @@
 #define TFT_HEIGHT 480
 #define TFT_X_OFFSET 48
 #define TFT_Y_OFFSET 96
+
+// scale the game to the full panel width (320x411), offsets above are then unused
+#define TFT_SCALE
 
 // audio config
 #define MASTER_VOLUME 64 // master volume scaler, default 64 (max), range 1-64

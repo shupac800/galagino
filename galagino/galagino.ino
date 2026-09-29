@@ -725,7 +725,7 @@ _1942_END
   // max possible video rate:
   // 8*224 pixels = 8*224*16 = 28672 bits
   // 2790 char rows per sec at 40Mhz = max 38 fps
-#if TFT_SPICLK < 80000000
+#if TFT_SPICLK < 80000000 || defined(TFT_SCALE)  // a scaled screen needs ~26ms at 80Mhz
 #define VIDEO_HALF_RATE
 #endif
 
@@ -735,9 +735,9 @@ _1942_END
   for(int half=0;half<2;half++) {
 
     for(int c=18*half;c<18*(half+1);c+=3) {
-      render_line(c+0); tft.write(frame_buffer, 224*8);
-      render_line(c+1); tft.write(frame_buffer, 224*8);
-      render_line(c+2); tft.write(frame_buffer, 224*8);
+      render_line(c+0); tft.writeRow(frame_buffer, c+0);
+      render_line(c+1); tft.writeRow(frame_buffer, c+1);
+      render_line(c+2); tft.writeRow(frame_buffer, c+2);
 
       // audio is refilled 6 times per screen update. The screen is updated
       // every second frame. So audio is refilled 12 times per 30 Hz frame.
@@ -761,12 +761,12 @@ _1942_END
   // render and transmit screen at once as the display
   // running at 80Mhz can update at full 60 hz game frame
   for(int c=0;c<36;c+=6) {
-    render_line(c+0); tft.write(frame_buffer, 224*8);
-    render_line(c+1); tft.write(frame_buffer, 224*8);
-    render_line(c+2); tft.write(frame_buffer, 224*8);
-    render_line(c+3); tft.write(frame_buffer, 224*8);
-    render_line(c+4); tft.write(frame_buffer, 224*8);
-    render_line(c+5); tft.write(frame_buffer, 224*8);
+    render_line(c+0); tft.writeRow(frame_buffer, c+0);
+    render_line(c+1); tft.writeRow(frame_buffer, c+1);
+    render_line(c+2); tft.writeRow(frame_buffer, c+2);
+    render_line(c+3); tft.writeRow(frame_buffer, c+3);
+    render_line(c+4); tft.writeRow(frame_buffer, c+4);
+    render_line(c+5); tft.writeRow(frame_buffer, c+5);
 
     // audio is updated 6 times per 60 Hz frame
     snd_transmit();
