@@ -4,10 +4,10 @@
 // disable e.g. if roms are missing
 #define ENABLE_PACMAN
 #define ENABLE_GALAGA
-#define ENABLE_DKONG
-#define ENABLE_FROGGER
+// #define ENABLE_DKONG
+// #define ENABLE_FROGGER
 #define ENABLE_DIGDUG
-#define ENABLE_1942
+// #define ENABLE_1942
 
 #if !defined(ENABLE_PACMAN) && !defined(ENABLE_GALAGA) && !defined(ENABLE_DKONG) && !defined(ENABLE_FROGGER) && !defined(ENABLE_DIGDUG) && !defined(ENABLE_1942)
 #error "At least one machine has to be enabled!"
@@ -26,12 +26,57 @@
 // game config
 
 #define MASTER_ATTRACT_MENU_TIMEOUT  20000   // start games randomly while sitting idle in menu for 20 seconds, undefine to disable
+#define MASTER_ATTRACT_GAME_TIMEOUT  60000   // return to menu after 60 seconds of an attract-started game, undefine to disable
 
 #include "dip_switches.h"
 
 // #define CHEAP_YELLOW_DISPLAY_CONF
+#define E32R35T_CONF   // LCDwiki 3.5" ESP32-32E display (E32R35T / E32N35T), ST7796U 320x480
 
-#ifndef CHEAP_YELLOW_DISPLAY_CONF // Config as it was before
+#if defined(E32R35T_CONF)
+
+// video config
+#define TFT_SPICLK 40000000 // 40 Mhz
+
+#define TFT_MISO 12
+#define TFT_MOSI 13
+#define TFT_SCLK 14
+
+#define TFT_CS 15
+#define TFT_DC 2
+#define TFT_RST -1  // LCD reset is tied to EN
+#define TFT_BL 27
+#define TFT_ST7796
+// #define TFT_VFLIP   // define for upside down
+
+// panel size and offset of the 224x288 game area centered inside it
+#define TFT_WIDTH  320
+#define TFT_HEIGHT 480
+#define TFT_X_OFFSET 48
+#define TFT_Y_OFFSET 96
+
+// audio config
+#define MASTER_VOLUME 64 // master volume scaler, default 64 (max), range 1-64
+#define SND_LEFT_CHANNEL // Use GPIO 26 for audio
+#define SND_EN_PIN 4     // audio amplifier enable, active low
+
+// on-board RGB LED alternates red/green at 4 Hz as a heartbeat, undefine to disable
+#define HEARTBEAT_RED_PIN   22
+#define HEARTBEAT_GREEN_PIN 16
+#define HEARTBEAT_PERIOD_MS 125
+
+#define NUNCHUCK_INPUT
+
+// I2C connector
+#define NUNCHUCK_SDA 32
+#define NUNCHUCK_SCL 25
+
+#define NUNCHUCK_MOVE_THRESHOLD 30 // This is the dead-zone for where minor movements on the stick will not be considered valid movements
+
+// Pins used for buttons
+#define BTN_START_PIN 0 //This is the "boot" button
+
+#elif !defined(CHEAP_YELLOW_DISPLAY_CONF) // Config as it was before
 
 // video config
 #define TFT_SPICLK  40000000    // 40 Mhz. Some displays cope with 80 Mhz
@@ -89,6 +134,7 @@
 #define LED_BRIGHTNESS 50 // range 0..255
 
 // audio config (leave both commented out for GPIO 25 for Audio)
+#define MASTER_VOLUME 64 // master volume scaler, default 64 (max), range 1-64
 // #define SND_DIFF   // set to output differential audio on GPIO25 _and_ inverted on GPIO26
 #define SND_LEFT_CHANNEL // Use GPIO 26 for audio
 
@@ -103,6 +149,6 @@
 #define BTN_START_PIN 0 //This is the "boot" button
 // #define BTN_COIN_PIN 21 // if this is not defined, then start will act as coin & start
 
-#endif // #ifndef CHEAP_YELLOW_DISPLAY_CONF
+#endif // board selection
 
 #endif // _CONFIG_H_

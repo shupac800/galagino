@@ -39,6 +39,19 @@ unsigned short *frame_buffer;
 #include "Nunchuck.h"
 #endif
 
+#ifdef HEARTBEAT_RED_PIN
+// alternate red/green on a common anode RGB LED (low = on) to show the MCU is alive
+#include <Ticker.h>
+Ticker heartbeat_ticker;
+volatile bool heartbeat_phase = false;
+
+void heartbeat_toggle() {
+  heartbeat_phase = !heartbeat_phase;
+  digitalWrite(HEARTBEAT_RED_PIN,   heartbeat_phase ? LOW : HIGH);
+  digitalWrite(HEARTBEAT_GREEN_PIN, heartbeat_phase ? HIGH : LOW);
+}
+#endif
+
 // include converted rom data
 #ifdef ENABLE_PACMAN
 #include "pacman.h"
@@ -804,6 +817,18 @@ void setup() {
   frame_buffer = (unsigned short*)malloc(224*8*2);
   sprite = (struct sprite_S*)malloc(128 * sizeof(struct sprite_S));
   Serial.print("Free heap: "); Serial.println(ESP.getFreeHeap());
+
+#ifdef HEARTBEAT_RED_PIN
+  pinMode(HEARTBEAT_RED_PIN, OUTPUT);
+  pinMode(HEARTBEAT_GREEN_PIN, OUTPUT);
+  heartbeat_ticker.attach_ms(HEARTBEAT_PERIOD_MS, heartbeat_toggle);
+#endif
+
+#ifdef SND_EN_PIN
+  // enable the audio amplifier (active low)
+  pinMode(SND_EN_PIN, OUTPUT);
+  digitalWrite(SND_EN_PIN, LOW);
+#endif
 
   // make button pins inputs
   pinMode(BTN_START_PIN, INPUT_PULLUP);

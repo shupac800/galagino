@@ -43,6 +43,14 @@ static spi_device_interface_config_t if_cfg {
 #define TFT_MAC 0x48
 #endif
 
+#ifndef TFT_WIDTH
+#define TFT_WIDTH  240
+#endif
+
+#ifndef TFT_HEIGHT
+#define TFT_HEIGHT 320
+#endif
+
 spi_bus_config_t bus_cfg{
     .mosi_io_num = TFT_MOSI,
     .miso_io_num = TFT_MISO,
@@ -54,7 +62,36 @@ spi_bus_config_t bus_cfg{
 #define W16(a)    (a>>8), (a&0xff)    // store 16 bit parameter
 
 static const uint8_t init_cmd[] = {
-#ifdef TFT_ILI9341
+#if defined(TFT_ST7796)
+  0x11, 0,                          // Exit Sleep
+  0xff, 120,                        // 120ms delay
+  0xF0, 1, 0xC3,                    // Command set control, enable part 1
+  0xF0, 1, 0x96,                    // Command set control, enable part 2
+#ifdef TFT_VFLIP
+  0x36, 1, TFT_MAC^0xc0,            // Memory Access Control
+#else
+  0x36, 1, TFT_MAC,                 // Memory Access Control
+#endif
+  0x3A, 1, 0x55,                    // 16 bit color
+  0xB4, 1, 0x01,                    // 1-dot inversion
+  0xB6, 3, 0x80, 0x02, 0x3B,        // Display Function Control
+  0xE8, 8, 0x40, 0x8A, 0x00, 0x00, 0x29, 0x19, 0xA5, 0x33, // Display output ctrl adjust
+  0xC1, 1, 0x06,                    // Power control 2
+  0xC2, 1, 0xA7,                    // Power control 3
+  0xC5, 1, 0x18,                    // VCOM control
+  0xff, 120,                        // 120ms delay
+  0xE0, 14, 0xF0, 0x09, 0x0B, 0x06, 0x04, 0x15, 0x2F, // Set Gamma
+    0x54, 0x42, 0x3C, 0x17, 0x14, 0x18, 0x1B,
+  0xE1, 14, 0xE0, 0x09, 0x0B, 0x06, 0x04, 0x03, 0x2B, // Set Gamma
+    0x43, 0x42, 0x3B, 0x16, 0x14, 0x17, 0x1B,
+  0xff, 120,                        // 120ms delay
+  0xF0, 1, 0x3C,                    // Command set control, disable part 1
+  0xF0, 1, 0x69,                    // Command set control, disable part 2
+  0xff, 120,                        // 120ms delay
+  0x29, 0,                          // Display on
+  0xff, 50,                         // 50ms delay
+  0x00                              // End of list
+#elif defined(TFT_ILI9341)
   0xEF, 3, 0x03, 0x80, 0x02,
   0xCF, 3, 0x00, 0xC1, 0x30,
   0xED, 4, 0x64, 0x03, 0x12, 0x81,
@@ -158,14 +195,14 @@ void Video::begin(void) {
       delay(num);
   }
 
-  // write 320x240 16 bit words to zero (black)
+  // write the whole screen of 16 bit words to zero (black)
   digitalWrite(TFT_CS, LOW);
-  setAddrWindow(0, 0, 240, 320);
+  setAddrWindow(0, 0, TFT_WIDTH, TFT_HEIGHT);
 
-  memset(dma_buffer, 0, 240*4*2);   // 4 lines per transfer, bytes must be less than 224*8*2
-  for(int i=0;i<320/4;i++) {
+  memset(dma_buffer, 0, TFT_WIDTH*4*2);   // 4 lines per transfer, bytes must be less than 224*8*2
+  for(int i=0;i<TFT_HEIGHT/4;i++) {
     transaction.flags = 0;
-    transaction.length = 240*4*16; // Length in bits
+    transaction.length = TFT_WIDTH*4*16; // Length in bits
     transaction.tx_buffer = (const void *)dma_buffer;
     spi_device_transmit(handle, &transaction);
   }
