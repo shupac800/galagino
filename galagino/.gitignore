@@ -13,7 +13,13 @@ Z80.h
 *_wavetable.h
 *_charmap.h
 digdug_pftiles.h
-digdug_playfield.h  
+digdug_playfield.h
 debug.cfg
 debug_custom.json
 esp32.svd
+mappy_rom_main.h
+mappy_rom_sub.h
+mappy_tilemap.h
+mappy_spritemap.h
+mappy_cmap.h
+mappy_wavetable.h

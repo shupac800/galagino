@@ -7,6 +7,9 @@
 // #define ENABLE_DKONG
 // #define ENABLE_FROGGER
 #define ENABLE_DIGDUG
+#if defined(E32R40T_CONF) && defined(E32R40T_MAPPY)
+#define ENABLE_MAPPY
+#endif
 // #define ENABLE_1942
 
 #if !defined(ENABLE_PACMAN) && !defined(ENABLE_GALAGA) && !defined(ENABLE_DKONG) && !defined(ENABLE_FROGGER) && !defined(ENABLE_DIGDUG) && !defined(ENABLE_1942)

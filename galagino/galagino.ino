@@ -2,7 +2,7 @@
  * Galagino.ino - Galaga arcade for ESP32 and Arduino IDE
  *
  * (c) 2023 Till Harbaum <till@harbaum.org>
- * 
+ *
  * Published under GPLv3
  *
  */
@@ -14,6 +14,9 @@
 #include "leds.h"
 
 #include "emulation.h"
+#ifdef ENABLE_MAPPY
+#include "mappy_port.h"
+#endif
 
 #include "tileaddr.h"
 
@@ -113,7 +116,7 @@ extern unsigned char soundregs[];
 #endif
 
 // one method to return to the main menu is to reset
-// the entire machine. The main disadvantage is a 
+// the entire machine. The main disadvantage is a
 // short noise from the speaker during reset
 extern "C" void hw_reset(void);
 #ifdef E32R40T_DEMO_UI
@@ -143,7 +146,7 @@ unsigned short greyscale(unsigned short in) {
   unsigned short g = ((in<<3) & 0x38) | ((in>>13)&0x07);
   unsigned short b = (in>>8)& 31;
   unsigned short avg = (2*r + g + 2*b)/4;
-  
+
   return (((avg << 13) & 0xe000) |   // g2-g0
           ((avg <<  7) & 0x1f00) |   // b5-b0
           ((avg <<  2) & 0x00f8) |   // r5-r0
@@ -161,10 +164,10 @@ void render_logo(short row, const unsigned short *logo, char active) {
 
   // current pixel to be drawn
   unsigned short ipix = 0;
-    
+
   // less than 8 rows in image left?
   unsigned short pix2draw = ((row <= 96-8)?(224*8):((96-row)*224));
-  
+
   if(row >= 0) {
     // skip ahead to row
     unsigned short col = 0;
@@ -179,7 +182,7 @@ void render_logo(short row, const unsigned short *logo, char active) {
         data += 3;
       }
     }
-    
+
     // draw pixels remaining from previous run
     if(!active) col = greyscale(col);
     while(ipix < ((pix - 224*row < pix2draw)?(pix - 224*row):pix2draw))
@@ -187,7 +190,7 @@ void render_logo(short row, const unsigned short *logo, char active) {
   } else
     // if row is negative, then skip target pixel
     ipix -= row * 224;
-    
+
   while(ipix < pix2draw) {
     if(data[0] != marker)
       frame_buffer[ipix++] = active?*data++:greyscale(*data++);
@@ -199,30 +202,33 @@ void render_logo(short row, const unsigned short *logo, char active) {
 
       data += 3;
     }
-  }  
+  }
 }
 #endif
 
 #ifndef SINGLE_MACHINE
 // menu for more than three machines
 const unsigned short *logos[] = {
-#ifdef ENABLE_PACMAN    
+#ifdef ENABLE_PACMAN
   pacman_logo,
 #endif
 #ifdef ENABLE_GALAGA
   galaga_logo,
 #endif
-#ifdef ENABLE_DKONG    
+#ifdef ENABLE_DKONG
   dkong_logo,
 #endif
-#ifdef ENABLE_FROGGER    
+#ifdef ENABLE_FROGGER
   frogger_logo,
 #endif
-#ifdef ENABLE_DIGDUG    
+#ifdef ENABLE_DIGDUG
   digdug_logo,
 #endif
 #ifdef ENABLE_1942
   _1942_logo,
+#endif
+#ifdef ENABLE_MAPPY
+  mappy_port_logo(),
 #endif
 };
 #endif
@@ -231,8 +237,8 @@ const unsigned short *logos[] = {
 void render_line(short row) {
   // the upper screen half of frogger has a blue background
   // using 8 in fact adds a tiny fraction of red as well. But that does not hurt
-  memset(frame_buffer, 
-#ifdef ENABLE_FROGGER 
+  memset(frame_buffer,
+#ifdef ENABLE_FROGGER
     (MACHINE_IS_FROGGER && row <= 17)?8:
 #endif
     0, 2*224*8);
@@ -246,18 +252,24 @@ void render_line(short row) {
     }
 #endif
 
-    if(MACHINES <= 3) {    
+#ifdef ENABLE_MAPPY
+    if(MACHINES==4) {
+      const unsigned i=row/9;
+      render_logo(12+8*(row%9),logos[i],true);
+    } else
+#endif
+    if(MACHINES <= 3) {
       // non-scrolling menu for 2 or 3 machines
       for(char i=0;i<sizeof(logos)/sizeof(unsigned short*);i++) {
       	char offset = i*12;
 	      if(sizeof(logos)/sizeof(unsigned short*) == 2) offset += 6;
-	
-	      if(row >= offset && row < offset+12)  
+
+	      if(row >= offset && row < offset+12)
 	        render_logo(8*(row-offset), logos[i], menu_sel == i+1);
       }
     } else {
       // scrolling menu for more than 3 machines
-    
+
       // valid offset values range from 0 to MACHINE*96-1
       static int offset = 0;
 
@@ -265,29 +277,29 @@ void render_line(short row) {
       // two may show up in the same character row when scrolling
       int logo_idx = ((row + offset/8) / 12)%MACHINES;
       if(logo_idx < 0) logo_idx += MACHINES;
-      
+
       int logo_y = (row * 8 + offset)%96;  // logo line in this row
-      
+
       // check if logo at logo_y shows up in current row
       render_logo(logo_y, logos[logo_idx], (menu_sel-1) == logo_idx);
-      
+
       // check if a second logo may show up here
       if(logo_y > (96-8)) {
         logo_idx = (logo_idx + 1)%MACHINES;
         logo_y -= 96;
         render_logo(logo_y, logos[logo_idx], (menu_sel-1) == logo_idx);
       }
-      
+
       if(row == 35) {
-      	// finally offset is bound to game, something like 96*game:    
+        // finally offset is bound to game, something like 96*game:
 	      int new_offset = 96*((unsigned)(menu_sel-2)%MACHINES);
 	      if(menu_sel == 1) new_offset = (MACHINES-1)*96;
-	
+
 	      // check if we need to scroll
 	      if(new_offset != offset) {
 	        int diff = (new_offset - offset) % (MACHINES*96);
 	        if(diff < 0) diff += MACHINES*96;
-	  
+
 	        if(diff < MACHINES*96/2) offset = (offset+8)%(MACHINES*96);
 	        else                     offset = (offset-8)%(MACHINES*96);
 	        if(offset < 0) offset += MACHINES*96;
@@ -298,14 +310,17 @@ void render_line(short row) {
     demoDrawMenuTile(row);
 #endif
   } else
-#endif  
+#endif
+#ifdef ENABLE_MAPPY
+  if(machine==MCH_MAPPY) mappy_port_row(row,frame_buffer); else
+#endif
 
 #ifdef ENABLE_PACMAN
 PACMAN_BEGIN
   pacman_render_row(row);
 PACMAN_END
 #endif
-  
+
 #ifdef ENABLE_GALAGA
 GALAGA_BEGIN
   galaga_render_row(row);
@@ -323,7 +338,7 @@ FROGGER_BEGIN
   frogger_render_row(row);
 FROGGER_END
 #endif
-  
+
 #ifdef ENABLE_DIGDUG
 DIGDUG_BEGIN
   digdug_render_row(row);
@@ -336,7 +351,7 @@ _1942_BEGIN
 _1942_END
 #endif
 }
-  
+
 #ifdef ENABLE_GALAGA
 void galaga_trigger_sound_explosion(void) {
   if(game_started) {
@@ -382,7 +397,7 @@ void snd_render_buffer(void) {
       #define AY_VOL ((machine == MCH_FROGGER)?11:4)
     #endif
   #endif
-  
+
   if(
 #ifdef ENABLE_FROGGER
      MACHINE_IS_FROGGER ||
@@ -408,6 +423,22 @@ void snd_render_buffer(void) {
   }
 #endif
 
+#ifdef ENABLE_MAPPY
+  const bool mappySound=machine==MCH_MAPPY;
+  static uint32_t phase15[8];
+  uint32_t freq15[8];
+  const int8_t *wave15[8];
+  uint8_t vol15[8], regs15[64], enabled15;
+  if(mappySound){
+    mappy_port_audio(regs15,&enabled15);
+    for(unsigned ch=0;ch<8;++ch){
+      const uint8_t *r=regs15+8*ch;
+      freq15[ch]=r[4] | (uint32_t(r[5])<<8) | (uint32_t(r[6]&15)<<16);
+      wave15[ch]=mappy_port_wave(r[6]>>4);
+      vol15[ch]=enabled15 ? r[3]&15 : 0;
+    }
+  }
+#endif
   // render first buffer contents
   for(int i=0;i<64;i++) {
     short v = 0;
@@ -424,7 +455,7 @@ void snd_render_buffer(void) {
     #ifdef ENABLE_DIGDUG
         || (machine == MCH_DIGDUG)
     #endif
-    ) 
+    )
   #endif
     {
       // add up to three wave signals
@@ -440,7 +471,7 @@ void snd_render_buffer(void) {
       }
   #endif
     }
-#endif    
+#endif
 
 #ifdef ENABLE_DKONG
 DKONG_BEGIN
@@ -461,13 +492,13 @@ DKONG_BEGIN
       for(char j=0;j<3;j++) {
         if(dkong_sample_cnt[j]) {
 #ifdef WORKAROUND_I2S_APLL_PROBLEM
-          v += *dkong_sample_ptr[j] >> (2-j); 
+          v += *dkong_sample_ptr[j] >> (2-j);
           if(i & 1) { // advance read pointer every second sample
             dkong_sample_ptr[j]++;
             dkong_sample_cnt[j]--;
           }
 #else
-          v += *dkong_sample_ptr[j]++ >> (2-j); 
+          v += *dkong_sample_ptr[j]++ >> (2-j);
           dkong_sample_cnt[j]--;
 #endif
         }
@@ -486,11 +517,11 @@ DKONG_END
 #endif
      0) {
     v = 0;  // silence
-    
+
     for(char ay=0;ay<AY;ay++) {
 
       // frogger can acually skip the noise generator as
-      // it doesn't use it      
+      // it doesn't use it
       if(ay_period[ay][3]) {
 	      // process noise generator
 	      audio_cnt[ay][3] += AY_INC; // for 24 khz
@@ -501,17 +532,17 @@ DKONG_END
 	        ay_noise_rng[ay] >>= 1;
 	      }
       }
-	
+
       for(char c=0;c<3;c++) {
 	      // a channel is on if period != 0, vol != 0 and tone bit == 0
 	      if(ay_period[ay][c] && ay_volume[ay][c] && ay_enable[ay][c]) {
 	        short bit = 1;
 	        if(ay_enable[ay][c] & 1) bit &= (audio_toggle[ay][c]>0)?1:0;  // tone
 	        if(ay_enable[ay][c] & 2) bit &= (ay_noise_rng[ay]&1)?1:0;     // noise
-	  
+
 	        if(bit == 0) bit = -1;
 	        v += AY_VOL * bit * ay_volume[ay][c];
-	  
+
 	        audio_cnt[ay][c] += AY_INC; // for 24 khz
 	        if(audio_cnt[ay][c] > ay_period[ay][c]) {
 	          audio_cnt[ay][c] -= ay_period[ay][c];
@@ -522,26 +553,36 @@ DKONG_END
     }
     }
 #endif
+#ifdef ENABLE_MAPPY
+    if(mappySound){
+      int mix=0;
+      for(unsigned ch=0;ch<8;++ch){
+        mix+=vol15[ch]*wave15[ch][(phase15[ch]>>15)&31];
+        phase15[ch]+=freq15[ch];
+      }
+      v=mix/2;
+    }
+#endif
     // v is now in the range of +/- 512, so expand to +/- 15 bit
     v = v*audioScale;
 
 #ifdef SND_DIFF
     // generate differential output
     snd_buffer[2*i]   = 0x8000 + v;    // positive signal on GPIO26
-    snd_buffer[2*i+1] = 0x8000 - v;    // negatve signal on GPIO25 
+    snd_buffer[2*i+1] = 0x8000 - v;    // negatve signal on GPIO25
 #else
-    // work-around weird byte order bug, see 
+    // work-around weird byte order bug, see
     // https://github.com/espressif/arduino-esp32/issues/8467#issuecomment-1656616015
     snd_buffer[i^1]   = 0x8000 + v;
 #endif
-      
+
 #if defined(ENABLE_PACMAN) || defined(ENABLE_GALAGA)
     snd_cnt[0] += snd_freq[0];
     snd_cnt[1] += snd_freq[1];
     snd_cnt[2] += snd_freq[2];
 #endif
   }
-  
+
 #ifdef ENABLE_DKONG
   #ifndef SINGLE_MACHINE
   if(machine == MCH_DKONG)
@@ -565,21 +606,21 @@ void audio_namco_waveregs_parse(void) {
   if(
 #ifdef ENABLE_PACMAN
     MACHINE_IS_PACMAN ||
-#endif    
-#ifdef ENABLE_GALAGA    
+#endif
+#ifdef ENABLE_GALAGA
     MACHINE_IS_GALAGA ||
 #endif
-#ifdef ENABLE_DIGDUG    
+#ifdef ENABLE_DIGDUG
     MACHINE_IS_DIGDUG ||
 #endif
-  0) 
-#endif  
+  0)
+#endif
   {
     // parse all three wsg channels
-    for(char ch=0;ch<3;ch++) {  
+    for(char ch=0;ch<3;ch++) {
       // channel volume
       snd_volume[ch] = soundregs[ch * 5 + 0x15];
-    
+
       if(snd_volume[ch]) {
         // frequency
         snd_freq[ch] = (ch == 0) ? soundregs[0x10] : 0;
@@ -587,7 +628,7 @@ void audio_namco_waveregs_parse(void) {
         snd_freq[ch] += soundregs[ch * 5 + 0x12] << 8;
         snd_freq[ch] += soundregs[ch * 5 + 0x13] << 12;
         snd_freq[ch] += soundregs[ch * 5 + 0x14] << 16;
-      
+
         // wavetable entry
 #ifdef ENABLE_PACMAN
   #if defined(ENABLE_GALAGA) || defined(ENABLE_DIGDUG)  // there's at least a second machine
@@ -596,17 +637,17 @@ void audio_namco_waveregs_parse(void) {
           snd_wave[ch] = pacman_wavetable[soundregs[ch * 5 + 0x05] & 0x0f];
   #if defined(ENABLE_GALAGA) || defined(ENABLE_DIGDUG)
         else
-  #endif      
-#endif      
+  #endif
+#endif
 #ifdef ENABLE_GALAGA
   #ifdef ENABLE_DIGDUG
         if(machine == MCH_GALAGA)
   #endif
           snd_wave[ch] = galaga_wavetable[soundregs[ch * 5 + 0x05] & 0x07];
-#endif      
+#endif
 #ifdef ENABLE_DIGDUG
           snd_wave[ch] = digdug_wavetable[soundregs[ch * 5 + 0x05] & 0x0f];
-#endif      
+#endif
       }
     }
   }
@@ -617,7 +658,7 @@ void audio_namco_waveregs_parse(void) {
 void dkong_trigger_sound(char snd) {
   static const struct {
     const signed char *data;
-    const unsigned short length; 
+    const unsigned short length;
   } samples[] = {
     { (const signed char *)dkong_sample_walk0, sizeof(dkong_sample_walk0) },
     { (const signed char *)dkong_sample_walk1, sizeof(dkong_sample_walk1) },
@@ -644,7 +685,7 @@ void snd_transmit() {
   // (try to) transmit as much audio data as possible. Since we
   // write data in exact the size of the DMA buffers we can be sure
   // that either all or nothing is actually being written
-  
+
   size_t bytesOut = 0;
   do {
     // copy data in i2s dma buffer if possible
@@ -666,14 +707,14 @@ void audio_dkong_bitrate(char is_dkong) {
   // per second. The sound CPU typically needs 34 instruction
   // cycles to write an updated audio value to the external
   // DAC connected to port 0.
-  
+
   // The effective sample rate thus is 6M/15/34 = 11764.7 Hz
 #ifndef WORKAROUND_I2S_APLL_PROBLEM
   i2s_set_sample_rates(I2S_NUM_0, is_dkong?11765:24000);
 #endif
 }
 
-void audio_init(void) {  
+void audio_init(void) {
   // init audio
 #if defined(ENABLE_PACMAN) || defined(ENABLE_GALAGA)
   audio_namco_waveregs_parse();
@@ -714,7 +755,7 @@ void audio_init(void) {
 #ifdef SND_DIFF
   i2s_set_dac_mode(I2S_DAC_CHANNEL_BOTH_EN);
 #elif defined(SND_LEFT_CHANNEL) // For devices using the left channel (e.g. CYD)
-  i2s_set_dac_mode(I2S_DAC_CHANNEL_LEFT_EN); 
+  i2s_set_dac_mode(I2S_DAC_CHANNEL_LEFT_EN);
 #else
   i2s_set_dac_mode(I2S_DAC_CHANNEL_RIGHT_EN);
 #endif
@@ -781,6 +822,13 @@ void update_screen(void) {
       case 'g': if(inMenu) demoLaunch=MCH_GALAGA; break;
       case 'p': if(inMenu) demoLaunch=MCH_PACMAN; break;
       case 'd': if(inMenu) demoLaunch=MCH_DIGDUG; break;
+#ifdef ENABLE_MAPPY
+      case 'm': if(inMenu) demoLaunch=MCH_MAPPY; break;
+      case 's': if(machine==MCH_MAPPY){cancel_attract_cycle();demoStartTime=millis();} break;
+      case 'l': if(machine==MCH_MAPPY){demoMovePressMs=millis(); demoTapDirection=BUTTON_LEFT;} break;
+      case 'r': if(machine==MCH_MAPPY){demoMovePressMs=millis(); demoTapDirection=BUTTON_RIGHT;} break;
+      case 'f': if(machine==MCH_MAPPY) demoFireTime=millis(); break;
+#endif
     }
   }
 #endif
@@ -820,9 +868,12 @@ void update_screen(void) {
   }
 #endif
 
+#ifdef ENABLE_MAPPY
+  if(machine==MCH_MAPPY) mappy_port_prepare(); else
+#endif
 #ifdef ENABLE_PACMAN
 PACMAN_BEGIN
-  pacman_prepare_frame();    
+  pacman_prepare_frame();
 PACMAN_END
 #endif
 
@@ -830,8 +881,8 @@ PACMAN_END
 GALAGA_BEGIN
   galaga_prepare_frame();
 GALAGA_END
-#endif  
-  
+#endif
+
 #ifdef ENABLE_DKONG
 DKONG_BEGIN
   dkong_prepare_frame();
@@ -924,8 +975,8 @@ _1942_END
       // every second frame. So audio is refilled 12 times per 30 Hz frame.
       // Audio registers are udated by CPU3 two times per 30hz frame.
       snd_transmit();
-    } 
- 
+    }
+
     // one screen at 60 Hz is 16.6ms
     unsigned long t1 = (micros()-t0)/1000;  // calculate time in milliseconds
     // printf("uspf %d\n", t1);
@@ -938,7 +989,7 @@ _1942_END
   }
 #else
   #warning FULL SPEED
-  
+
   // render and transmit screen at once as the display
   // running at 80Mhz can update at full 60 hz game frame
   for(int c=0;c<36;c+=6) {
@@ -951,8 +1002,8 @@ _1942_END
 
     // audio is updated 6 times per 60 Hz frame
     snd_transmit();
-  } 
- 
+  }
+
   // one screen at 60 Hz is 16.6ms
   unsigned long t1 = (micros()-t0)/1000;  // calculate time in milliseconds
   if(t1<16) vTaskDelay(16-t1);
@@ -961,7 +1012,7 @@ _1942_END
   // physical refresh is 60Hz. So send vblank trigger once a frame
   xTaskNotifyGive(emulationtask);
 #endif
-   
+
 #ifdef ENABLE_GALAGA
   // At half video rate, advance the stars for both emulated frames.
   static const signed char speeds[8] = { -1, -2, -3, 0, 3, 2, 1, 0 };
@@ -1023,17 +1074,21 @@ void setup() {
 #endif
 
   Serial.begin(115200);
-  Serial.println("Galagino"); 
+  Serial.println("Galagino");
 #if defined(E32R40T_CONF)
+#ifdef ENABLE_MAPPY
+  Serial.println("Galagino E32R40T Mappy prototype 0.1 (4-inch ST7796S)");
+#else
   Serial.println("Galagino E32R40T v2.3.3 (4-inch ST7796S)");
+#endif
   Serial.printf("E32R40T reset reason: %d\n",(int)esp_reset_reason());
 #endif
 
-  Serial.print("ESP-IDF "); 
-  Serial.println(ESP_IDF_VERSION, HEX); 
+  Serial.print("ESP-IDF ");
+  Serial.println(ESP_IDF_VERSION, HEX);
 
 #ifdef WORKAROUND_I2S_APLL_PROBLEM
-  Serial.println("I2S APLL workaround active"); 
+  Serial.println("I2S APLL workaround active");
 #endif
 
   // this should not be needed as the CPU runs by default on 240Mhz nowadays
@@ -1041,7 +1096,7 @@ void setup() {
 
   Serial.print("Free heap: "); Serial.println(ESP.getFreeHeap());
   Serial.print("Main core: "); Serial.println(xPortGetCoreID());
-  Serial.print("Main priority: "); Serial.println(uxTaskPriorityGet(NULL));  
+  Serial.print("Main priority: "); Serial.println(uxTaskPriorityGet(NULL));
 
   // allocate memory for a single tile/character row
   frame_buffer = (unsigned short*)malloc(224*8*2);
@@ -1080,7 +1135,7 @@ void setup() {
 #endif
 
   // initialize audio to default bitrate (24khz unless dkong is
-  // the only game installed, then audio will directly be 
+  // the only game installed, then audio will directly be
   // initialized to dkongs 11765hz)
 #ifdef E32R40T_DEMO_UI
   Serial.println("E32R40T before audio");
@@ -1125,8 +1180,8 @@ void setup() {
 
 unsigned char buttons_get(void) {
   // galagino can be compiled without coin button. This will then
-  // be implemented by the start button. Whenever the start button 
-  // is pressed, a virtual coin button will be sent first 
+  // be implemented by the start button. Whenever the start button
+  // is pressed, a virtual coin button will be sent first
   unsigned char input_states = 0;
 #ifdef E32R40T_DEMO_UI
   if(machine!=MCH_MENU && !digitalRead(BTN_START_PIN)) cancel_attract_cycle();
@@ -1156,21 +1211,21 @@ unsigned char buttons_get(void) {
       // check if 100 milliseconds have passed
       if(millis() - virtual_coin_timer > 100) {
         virtual_coin_state = 2;   // virtual coin released
-        virtual_coin_timer = millis();        
+        virtual_coin_timer = millis();
       }
       break;
     case 2:  // virtual coin was released
       // check if 500 milliseconds have passed
       if(millis() - virtual_coin_timer > 500) {
         virtual_coin_state = 3;   // pause between virtual coin an start ended
-        virtual_coin_timer = millis();        
+        virtual_coin_timer = millis();
       }
       break;
     case 3:  // pause ended
       // check if 100 milliseconds have passed
       if(millis() - virtual_coin_timer > 100) {
         virtual_coin_state = 4;   // virtual start ended
-        virtual_coin_timer = millis();        
+        virtual_coin_timer = millis();
       }
       break;
     case 4:  // virtual start has ended
@@ -1183,7 +1238,7 @@ unsigned char buttons_get(void) {
 
 #ifndef SINGLE_MACHINE
   static unsigned long reset_timer = 0;
-  
+
   // reset if coin (or start if no coin is configured) is held for
   // more than 1 second
   if(input_states & BUTTON_EXTRA) {
@@ -1207,11 +1262,11 @@ unsigned char buttons_get(void) {
 
         emulation_reset();
       }
-    }    
+    }
   } else
     reset_timer = 0;
 #endif
-  
+
   unsigned char startAndCoinState =
 #ifdef BTN_COIN_PIN
       // there is a coin pin -> coin and start work normal
@@ -1219,7 +1274,7 @@ unsigned char buttons_get(void) {
       (digitalRead(BTN_COIN_PIN) ? 0 : BUTTON_COIN);
 #else
       ((virtual_coin_state != 1) ? 0 : BUTTON_COIN) |
-      (((virtual_coin_state != 3) && (virtual_coin_state != 4)) ? 0 : BUTTON_START); 
+      (((virtual_coin_state != 3) && (virtual_coin_state != 4)) ? 0 : BUTTON_START);
 #endif
 
 #ifdef NUNCHUCK_INPUT
@@ -1237,9 +1292,9 @@ unsigned char buttons_get(void) {
 
 void loop(void) {
   // run video in main task. This will send signals
-  // to the emulation task in the background to 
+  // to the emulation task in the background to
   // synchronize video
-  update_screen(); 
+  update_screen();
 
 #ifdef LED_PIN
   leds_update();

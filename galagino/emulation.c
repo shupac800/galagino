@@ -4,9 +4,9 @@
  */
 
 /*
- * TODO: 
+ * TODO:
  * Don't use reset to return to menu in order to suppress noise when returning from master attract game
- * 
+ *
  */
 
 #include <stdio.h>    // for printf
@@ -17,6 +17,9 @@
 
 #define CPU_EMULATION
 #include "emulation.h"
+#ifdef ENABLE_MAPPY
+#include "mappy_port.h"
+#endif
 #ifdef E32R40T_DEMO_UI
 #include "attract_cycle.h"
 static volatile unsigned char attractCancelled=0;
@@ -66,7 +69,7 @@ int namco_cnt = 0;
 int namco_busy = 0;
 unsigned char cs_ctrl = 0;
 int nmi_cnt = 0;
-int coincredMode = 0;   
+int coincredMode = 0;
 unsigned char starcontrol = 0;
 #endif
 
@@ -122,7 +125,7 @@ unsigned long master_attract_timeout = 0;
 #if defined(ENABLE_PACMAN) || defined(ENABLE_GALAGA) || defined(ENABLE_FROGGER) || defined(ENABLE_DIGDUG) || defined(ENABLE_1942)
 // mirror of sounds registers
 unsigned char soundregs[32] = {
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 #endif
@@ -130,9 +133,9 @@ unsigned char soundregs[32] = {
 void PatchZ80(Z80 *R) {}
 
 #ifdef ENABLE_DIGDUG
-void namco_write_dd(unsigned short Addr, unsigned char Value) {      
+void namco_write_dd(unsigned short Addr, unsigned char Value) {
   if(Addr & 0x100) {
-    namco_command = Value;    
+    namco_command = Value;
     if(Value == 0xa1) namco_mode = 1;
     if((Value == 0xc1) || (Value == 0xe1)) namco_mode = 0;
 
@@ -148,21 +151,21 @@ unsigned char namco_read_dd(unsigned short Addr) {
   else {
     unsigned char keymask = buttons_get();
 
-    static unsigned char keymask_d[] = { 0x00, 0x00, 0x00};	
+    static unsigned char keymask_d[] = { 0x00, 0x00, 0x00};
     keymask_d[2] = keymask_d[1];
     keymask_d[1] = keymask_d[0];
     keymask_d[0] = keymask;
 
     // rising edge, prolonged for two calls
     unsigned char keymask_p = (keymask ^ keymask_d[2]) & keymask;
-    
+
     if((keymask_d[0] & BUTTON_COIN) && !(keymask_d[1] & BUTTON_COIN) && (namco_credit < 99))
       namco_credit++;
 
     // this decrease of credit actually triggers the game start
     if((keymask_d[0] & BUTTON_START) && !(keymask_d[1] & BUTTON_START) && (namco_credit > 0))
       namco_credit--;
-    
+
     if(namco_command == 0x71) {
       if(namco_mode) {
       	if((Addr & 15) == 0) {
@@ -179,7 +182,7 @@ unsigned char namco_read_dd(unsigned short Addr) {
 	        if(keymask_d[1] & BUTTON_FIRE) retval |= 0x20;
 	        if(keymask_p & BUTTON_FIRE)    retval |= 0x10;
 	        return ~retval;
-	      } else if((Addr & 15) == 2) 
+	      } else if((Addr & 15) == 2)
 	        return ~0b00000000;
       } else {
 	      if((Addr & 15) == 0) {
@@ -189,35 +192,35 @@ unsigned char namco_read_dd(unsigned short Addr) {
 	        // first player controls
 	        if(keymask & BUTTON_FIRE)       retval |= 0x20;
 	        if(keymask_p & BUTTON_FIRE)     retval |= 0x10;
-          
+
 	        if(keymask & BUTTON_UP)	        retval |= 0x0f;
 	        else if(keymask & BUTTON_RIGHT) retval |= 0x0d;
 	        else if(keymask & BUTTON_DOWN)  retval |= 0x0b;
 	        else if(keymask & BUTTON_LEFT)  retval |= 0x09;
 	        else	                          retval |= 0x07;   // nothing
-	  
+
       	  return ~retval;
-	      } else if((Addr & 15) == 2) 
+	      } else if((Addr & 15) == 2)
 	        return 0xf8;  // f8 -> no second player control
       }
-      
+
     } else if(namco_command == 0xd2) {
-      
+
       if((Addr & 15) == 0)
       	// DSW0
 	      return ~DIGDUG_DIP_A;
       else if((Addr & 15) == 1)
 	      // DSW1
         return (unsigned char)~DIGDUG_DIP_B;
-      
+
     } else if(namco_command == 0xb1) {
       // {8{~(ADR<=2)}};
-      if((Addr & 15) <= 2) return 0x00;      
+      if((Addr & 15) <= 2) return 0x00;
       return 0xff;
     } else if(namco_command == 0x08) {
-      return 0xff;      
+      return 0xff;
     } else if(namco_command == 0xc1)
-      return 0xff;      
+      return 0xff;
   }
   return 0xff;
 }
@@ -266,14 +269,14 @@ void OutZ80(unsigned short Port, unsigned char Value) {
   }
 #endif
 }
-  
+
 unsigned char InZ80(unsigned short Port) {
 #ifdef ENABLE_FROGGER
   if(MACHINE_IS_FROGGER)
     return frogger_InZ80(Port);
 #endif
 
- return 0; 
+ return 0;
 }
 
 // Memory write -- write the Value to memory location Addr
@@ -299,11 +302,11 @@ void WrZ80(unsigned short Addr, unsigned char Value) {
 #endif
 #ifdef ENABLE_1942
      _1942_WrZ80,
-#endif   						    
+#endif
     };
 
   (*(wrz80[machine]))(Addr, Value);
-  
+
 #else
   // digdug is very timing critical and gets a special
   // treatment
@@ -311,7 +314,7 @@ void WrZ80(unsigned short Addr, unsigned char Value) {
   if(MACHINE_IS_DIGDUG) {
     digdug_WrZ80(Addr, Value);
     return;
-  } 
+  }
 #endif
 
 #ifndef SINGLE_MACHINE
@@ -328,7 +331,7 @@ void WrZ80(unsigned short Addr, unsigned char Value) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_GALAGA
 #ifndef SINGLE_MACHINE
     case MCH_GALAGA:
@@ -339,7 +342,7 @@ void WrZ80(unsigned short Addr, unsigned char Value) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_DKONG
 #ifndef SINGLE_MACHINE
     case MCH_DKONG:
@@ -350,7 +353,7 @@ void WrZ80(unsigned short Addr, unsigned char Value) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_FROGGER
 #ifndef SINGLE_MACHINE
     case MCH_FROGGER:
@@ -372,7 +375,7 @@ void WrZ80(unsigned short Addr, unsigned char Value) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_1942
 #ifndef SINGLE_MACHINE
     case MCH_1942:
@@ -409,10 +412,10 @@ unsigned char RdZ80(unsigned short Addr) {
 #endif
 #ifdef ENABLE_1942
      _1942_RdZ80,
-#endif                   
+#endif
     };
   return (*(rdz80[machine]))(Addr);
-  
+
 #else
 
   // fast treatment for Digdug as it's quite
@@ -423,7 +426,7 @@ unsigned char RdZ80(unsigned short Addr) {
 
 #ifndef SINGLE_MACHINE
   switch(machine) {
-#endif   
+#endif
 
 #ifdef ENABLE_PACMAN
 #ifndef SINGLE_MACHINE
@@ -434,17 +437,17 @@ unsigned char RdZ80(unsigned short Addr) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_GALAGA
 #ifndef SINGLE_MACHINE
     case MCH_GALAGA:
-#endif    
+#endif
       return galaga_RdZ80(Addr);
 #endif
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_DKONG
 #ifndef SINGLE_MACHINE
     case MCH_DKONG:
@@ -454,7 +457,7 @@ unsigned char RdZ80(unsigned short Addr) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_FROGGER
 #ifndef SINGLE_MACHINE
     case MCH_FROGGER:
@@ -464,7 +467,7 @@ unsigned char RdZ80(unsigned short Addr) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_DIGDUG
 #ifndef SINGLE_MACHINE
     case MCH_DIGDUG:
@@ -474,7 +477,7 @@ unsigned char RdZ80(unsigned short Addr) {
 #ifndef SINGLE_MACHINE
       break;
 #endif
-      
+
 #ifdef ENABLE_1942
 #ifndef SINGLE_MACHINE
     case MCH_1942:
@@ -506,7 +509,7 @@ void emulation_reset(void) {
 
 #ifdef ENABLE_DKONG
   i8048_reset(&cpu_8048);
-#endif      
+#endif
 #endif
 }
 #endif
@@ -519,12 +522,12 @@ unsigned char dkong_audio_rptr = 0, dkong_audio_wptr = 0;
 void i8048_port_write(struct i8048_state_S *state, unsigned char port, unsigned char pos) {
   if(port == 0)
     return;
-  
+
   else if(port == 1) {
     static int bptr = 0;
-    
+
     dkong_audio_assembly_buffer[bptr++] = pos;
-    
+
     // buffer now full?
     if(bptr == 64) {
       bptr = 0;
@@ -556,7 +559,7 @@ unsigned char i8048_xdm_read(struct i8048_state_S *state, unsigned char addr) {
   // inverted Z80 MUS register
   if(state->p2_state & 0x40)
     return dkong_sfx_index ^ 0x0f;
-  
+
   return dkong_rom_cpu2[2048 + addr + 256 * (state->p2_state & 7)];
 }
 
@@ -587,25 +590,44 @@ void prepare_emulation(void) {
 
 #ifdef ENABLE_DKONG
   i8048_reset(&cpu_8048);
-#endif       
+#endif
 }
 
 void emulate_frame(void) {
   unsigned long sof = micros();
+#ifdef ENABLE_MAPPY
+  if(machine==MCH_MAPPY) {
+    static unsigned initialized;
+    if(!initialized){mappy_port_reset(); initialized=1;}
+    mappy_port_frame(buttons_get());
+    game_started=mappy_port_ready();
+    // Reuse the same debounce/away gate as our other arcade machines.
+    if(!attractCancelled && game_started) {
+      static const AttractTile intro[]={{0,1}};
+      const uint8_t marker=(uint8_t)mappy_port_title();
+      if(attract_cycle_tick(&attractState,intro,1,&marker)){
+        attractCancelled=1;
+        printf("E32R40T completed one Mappy attract cycle\n");
+        emulation_reset();
+      }
+    }
+    return;
+  }
+#endif
   current_cpu = 0;
 
 #ifndef SINGLE_MACHINE
   if(machine == MCH_MENU) {
     static unsigned char last_mask = 0;
     // get a mask of currently pressed keys
-    unsigned char keymask = buttons_get();     
+    unsigned char keymask = buttons_get();
 
     // any key will cancel the master attract mode and
     // the machine stays in the menu forever once the
     // user has touched it
     if(keymask)
       master_attract_timeout = 0;
-	    
+
     if((keymask & BUTTON_UP) &&
 	    !(last_mask & BUTTON_UP)) menu_sel--;
     if((keymask & BUTTON_DOWN) &&
@@ -631,19 +653,19 @@ void emulate_frame(void) {
       if(menu_sel < 1)         menu_sel = MACHINES;
       if(menu_sel > MACHINES)  menu_sel = 1;
     }
-      
+
     last_mask = keymask;
 
 #ifdef MASTER_ATTRACT_MENU_TIMEOUT
     // check for master attract timeout
-    if(master_attract_timeout && 
+    if(master_attract_timeout &&
       (millis() - master_attract_timeout > MASTER_ATTRACT_MENU_TIMEOUT)) {
       master_attract_timeout = millis();  // new timeout for running game
 
       // randomly select a machine
       machine = 1 + ((unsigned long)esp_random()) % MACHINES;
       printf("MASTER ATTRACT to machine %d!!!\n", machine);
-      
+
 #ifdef ENABLE_DKONG
       // dkong uses a different sample rate, so reconfigure audio if
       // kong is requested
@@ -651,21 +673,21 @@ void emulate_frame(void) {
 #endif
     }
 #endif
-  } 
+  }
   else
-#endif  
+#endif
 
 #ifdef ENABLE_PACMAN
 PACMAN_BEGIN
   pacman_run_frame();
 PACMAN_END
-#endif  
+#endif
 
 #ifdef ENABLE_GALAGA
 GALAGA_BEGIN
   galaga_run_frame();
-GALAGA_END 
-#endif  
+GALAGA_END
+#endif
 
 #ifdef ENABLE_DKONG
 DKONG_BEGIN
@@ -678,18 +700,18 @@ FROGGER_BEGIN
   frogger_run_frame();
 FROGGER_END
 #endif
-  
+
 #ifdef ENABLE_DIGDUG
 DIGDUG_BEGIN
   digdug_run_frame();
-DIGDUG_END 
-#endif  
+DIGDUG_END
+#endif
 
 #ifdef ENABLE_1942
 _1942_BEGIN
   _1942_run_frame();
-_1942_END 
-#endif  
+_1942_END
+#endif
 
 #ifdef E32R40T_DEMO_UI
   if(machine!=MCH_MENU && finished_attract_cycle()) {
@@ -705,7 +727,7 @@ _1942_END
   // It may happen that the emulation runs too slow. It will then miss the
   // vblank notification and in turn will miss a frame and significantly
   // slow down. This risk is only given with Galaga as the emulation of
-  // all three CPUs takes nearly 13ms. The 60hz vblank rate is in turn 
+  // all three CPUs takes nearly 13ms. The 60hz vblank rate is in turn
   // 16.6 ms.
 
   // Wait for signal from video task to emulate a 60Hz frame rate. Don't do
@@ -715,7 +737,7 @@ _1942_END
   #ifndef SINGLE_MACHINE
     || (machine == MCH_MENU)
   #endif
-    )   
+    )
     ulTaskNotifyTake(1, 0xffffffffUL);
   else
     // give a millisecond delay to make the watchdog happy
@@ -730,5 +752,5 @@ _1942_END
     master_attract_timeout = millis();
     emulation_reset();
   }
-#endif  
+#endif
 }

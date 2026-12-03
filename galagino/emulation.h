@@ -41,6 +41,9 @@ enum {
 #ifdef ENABLE_1942
       MCH_1942,
 #endif
+#ifdef ENABLE_MAPPY
+      MCH_MAPPY,
+#endif
       MCH_LAST
 };
 
@@ -125,7 +128,7 @@ enum {
     #else
       #define FROGGER_BEGIN  if(machine == MCH_FROGGER) {
     #endif
-    #define FROGGER_END    } 
+    #define FROGGER_END    }
   #endif
 #endif
 
@@ -147,7 +150,7 @@ enum {
     #else
       #define DIGDUG_BEGIN  if(machine == MCH_DIGDUG) {
     #endif
-    #define DIGDUG_END    } 
+    #define DIGDUG_END    }
   #endif
 #endif
 
@@ -246,7 +249,7 @@ extern const unsigned char _1942_rom_cpu1_b2[];
 static inline byte OpZ80_INL(register word Addr) {
 #ifdef ENABLE_1942
   static const unsigned char *_1942_bank_table[] = {
-    _1942_rom_cpu1_b0, _1942_rom_cpu1_b1, _1942_rom_cpu1_b2 }; 
+    _1942_rom_cpu1_b0, _1942_rom_cpu1_b1, _1942_rom_cpu1_b2 };
 #endif
 
 #ifndef SINGLE_MACHINE
@@ -257,7 +260,7 @@ static inline byte OpZ80_INL(register word Addr) {
   static const unsigned char *rom_table[3] =
 #define ROM_ENDL ;
 #endif
-#ifdef ENABLE_PACMAN 
+#ifdef ENABLE_PACMAN
     { pacman_rom, NONE, NONE } ROM_ENDL
 #endif
 #ifdef ENABLE_GALAGA
@@ -271,19 +274,19 @@ static inline byte OpZ80_INL(register word Addr) {
 #endif
 #ifdef ENABLE_DIGDUG
     { digdug_rom_cpu1, digdug_rom_cpu2, digdug_rom_cpu3 } ROM_ENDL
-#endif  
+#endif
 #ifdef ENABLE_1942
     { _1942_rom_cpu1, _1942_rom_cpu2, NONE } ROM_ENDL
-#endif  
+#endif
 #ifndef SINGLE_MACHINE
-  }; 
+  };
 #ifdef ENABLE_1942
   if(machine == MCH_1942 && (Addr & 0x8000))
     return _1942_bank_table[_1942_bank][Addr-0x8000];
 #endif
-  
+
   return rom_table[machine][current_cpu][Addr];
-#else 
+#else
   return rom_table[current_cpu][Addr];
 #endif
 }

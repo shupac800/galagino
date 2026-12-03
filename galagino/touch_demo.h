@@ -1,6 +1,11 @@
 #pragma once
 #include <esp_attr.h>
 #include "touch_press.h"
+#ifdef ENABLE_MAPPY
+#define TOUCH_IS_MAPPY (machine==MCH_MAPPY)
+#else
+#define TOUCH_IS_MAPPY false
+#endif
 
 // 4-inch portrait UI. Touch shares the LCD SPI bus.
 static bool demoWide = false;
@@ -19,6 +24,7 @@ static void demoSetVolume(int x) {
 }
 static volatile bool demoSettings = false, demoCalibrating = true;
 static bool demoPressed = false, demoMoved = false, demoConsumed = false;
+static bool demoDoorFlicked = false;
 static uint32_t demoLastSample = 0;
 static int demoLogicalRow = -1, demoCalStep = 0;
 static int demoRaw[3][2], demoCal[5]; // swap axes, then X low/high and Y low/high
@@ -113,7 +119,7 @@ static void demoDrawMenuTile(int row) {
 static void demoFooter() {
   demoButton(0,450,94,28,"MENU");
   demoButton(100,450,119,28,"START");
-  demoButton(225,450,95,28,"FIRE");
+  demoButton(225,450,95,28,TOUCH_IS_MAPPY?"DOOR":"FIRE");
 }
 
 static void demoLoad() {
@@ -155,7 +161,7 @@ static void demoRelease(bool inMenu) {
   }
   // Other games keep their existing tap-to-fire gesture. Galaga and
   // the menu/footers have already acted on the initial contact.
-  if(!inMenu && !MACHINE_IS_GALAGA && demoY0<445 && !demoMoved
+  if(!inMenu && !MACHINE_IS_GALAGA && !TOUCH_IS_MAPPY && demoY0<445 && !demoMoved
       && millis()-demoTapBegin<400) demoFireTime=millis();
 }
 
@@ -179,7 +185,7 @@ static void demoPoll(bool inMenu) {
   }
   if(!demoPressed) {
     demoX0=demoX; demoY0=demoY;
-    demoTapBegin=millis(); demoMoved=false; demoPressed=true; demoConsumed=false;
+    demoTapBegin=millis(); demoMoved=false; demoPressed=true; demoConsumed=false; demoDoorFlicked=false;
     const int x=demoX0-TFT_X_OFFSET, y=demoY0-TFT_Y_OFFSET;
     if(inMenu && !demoCalibrating && demoSettings && x>=4 && x<220) {
       if(y>=39 && y<124) {
@@ -199,7 +205,7 @@ static void demoPoll(bool inMenu) {
       demoConsumed=true;
       Serial.printf("E32R40T settings opened at (%d,%d)\n",demoX0,demoY0);
     } else if(inMenu && !demoCalibrating && !demoSettings && x>=0 && x<224 && y>=0 && y<288) {
-      if(MACHINES==3) demoLaunch=1+y/96;
+      if(MACHINES==4) demoLaunch=1+y/72; else if(MACHINES==3) demoLaunch=1+y/96;
       else if(MACHINES==2 && y>=48 && y<240) demoLaunch=1+(y-48)/96;
       else if(MACHINES>3) demoLaunch=menu_sel;
       demoConsumed=true;
@@ -211,10 +217,10 @@ static void demoPoll(bool inMenu) {
         cancel_attract_cycle();
         demoStartTime=demoTapBegin;
       } else demoFireTime=demoTapBegin;
-    } else if(!inMenu && !demoCalibrating && MACHINE_IS_GALAGA) {
+    } else if(!inMenu && !demoCalibrating && (MACHINE_IS_GALAGA || TOUCH_IS_MAPPY)) {
       demoMovePressMs=demoTapBegin;
       demoTapDirection=galagino_touch::initialSide(demoX0)<0 ? BUTTON_LEFT : BUTTON_RIGHT;
-      demoFireTime=demoTapBegin;
+      if(MACHINE_IS_GALAGA) demoFireTime=demoTapBegin;
     }
   }
   if(demoVolumeDrag) {
@@ -224,9 +230,12 @@ static void demoPoll(bool inMenu) {
   if(demoConsumed || demoCalibrating) return;
   const int dx=demoX-demoX0,dy=demoY-demoY0;
   if(abs(dx)>11 || abs(dy)>11) demoMoved=true;
-  if(!inMenu && demoY0<445 && MACHINE_IS_GALAGA) {
+  if(!inMenu && demoY0<445 && (MACHINE_IS_GALAGA || TOUCH_IS_MAPPY)) {
     unsigned char mask=galagino_touch::dragSide(demoX0,demoX)<0 ? BUTTON_LEFT : BUTTON_RIGHT;
-    if(((millis()-demoTapBegin)/100)&1) mask|=BUTTON_FIRE;
+    if(MACHINE_IS_GALAGA && (((millis()-demoTapBegin)/100)&1)) mask|=BUTTON_FIRE;
+    if(TOUCH_IS_MAPPY && !demoDoorFlicked && dy < -22){
+      demoDoorFlicked=true; demoFireTime=millis();
+    }
     demoGesture=mask;
     return;
   }
@@ -256,11 +265,11 @@ static unsigned char demoButtons(bool inMenu) {
   const uint32_t elapsed=now-started;
   unsigned char mask=demoGesture;
   const unsigned char tapDirection=demoTapDirection;
-  if(MACHINE_IS_GALAGA && !(mask&(BUTTON_LEFT|BUTTON_RIGHT)) && tapDirection
+  if((MACHINE_IS_GALAGA || TOUCH_IS_MAPPY) && !(mask&(BUTTON_LEFT|BUTTON_RIGHT)) && tapDirection
       && galagino_touch::pulseActive(now,demoMovePressMs)) mask|=tapDirection;
   if(started && elapsed<140) mask|=BUTTON_COIN;
   if(started && elapsed>=480 && elapsed<680) mask|=BUTTON_START;
-  const uint32_t fireWindow=MACHINE_IS_GALAGA ? galagino_touch::galagaFireMs : 130;
+  const uint32_t fireWindow=(MACHINE_IS_GALAGA || TOUCH_IS_MAPPY) ? galagino_touch::galagaFireMs : 130;
   if(fired && now-fired<fireWindow) mask|=BUTTON_FIRE;
   return mask;
 }
