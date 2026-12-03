@@ -85,6 +85,10 @@ signed char machine = MCH_MENU;   // start with menu
 Video tft = Video();
 
 TaskHandle_t emulationtask;
+#ifdef E32R40T_DEMO_UI
+static void demoRestartNow();
+#include "touch_demo.h"
+#endif
 
 #ifdef ENABLE_GALAGA
 // the ship explosion sound is stored as a digi sample.
@@ -112,8 +116,24 @@ extern unsigned char soundregs[];
 // the entire machine. The main disadvantage is a 
 // short noise from the speaker during reset
 extern "C" void hw_reset(void);
-void hw_reset(void) {
+#ifdef E32R40T_DEMO_UI
+static volatile bool demoRestartPending = false;
+static void demoRestartNow() {
+  Serial.println("E32R40T blanking for menu restart");
+  tft.fillRect(0,0,TFT_WIDTH,TFT_HEIGHT,0);
+  digitalWrite(TFT_BL, LOW);
+  delay(25);
   ESP.restart();
+}
+#endif
+
+void hw_reset(void) {
+#ifdef E32R40T_DEMO_UI
+  // The emulation task is on the other core. Only the video task owns SPI.
+  demoRestartPending=true;
+#else
+  ESP.restart();
+#endif
 }
 
 #ifndef SINGLE_MACHINE
@@ -133,6 +153,9 @@ unsigned short greyscale(unsigned short in) {
 // render one of three the menu logos. Only the active one is colorful
 // render logo into current buffer starting with line "row" of the logo
 void render_logo(short row, const unsigned short *logo, char active) {
+#ifdef E32R40T_DEMO_UI
+  active = 1;
+#endif
   unsigned short marker = logo[0];
   const unsigned short *data = logo+1;
 
@@ -216,6 +239,12 @@ void render_line(short row) {
 
 #ifndef SINGLE_MACHINE
   if(machine == MCH_MENU) {
+#ifdef E32R40T_DEMO_UI
+    if(demoCalibrating || demoSettings) {
+      demoDrawMenuTile(row);
+      return;
+    }
+#endif
 
     if(MACHINES <= 3) {    
       // non-scrolling menu for 2 or 3 machines
@@ -265,6 +294,9 @@ void render_line(short row) {
       	}
       }
     }
+#ifdef E32R40T_DEMO_UI
+    demoDrawMenuTile(row);
+#endif
   } else
 #endif  
 
@@ -328,6 +360,11 @@ static unsigned short snd_buffer[64];  // buffer space for a single channel
 #endif
 
 void snd_render_buffer(void) {
+#ifdef E32R40T_DEMO_UI
+  const int audioScale=demoAudioScale();
+#else
+  const int audioScale=MASTER_VOLUME;
+#endif
 #if defined(ENABLE_FROGGER) || defined(ENABLE_1942)
   #ifndef ENABLE_1942        // only frogger
     #define AY        1      // frogger has one AY
@@ -486,7 +523,7 @@ DKONG_END
     }
 #endif
     // v is now in the range of +/- 512, so expand to +/- 15 bit
-    v = v*MASTER_VOLUME;
+    v = v*audioScale;
 
 #ifdef SND_DIFF
     // generate differential output
@@ -683,8 +720,105 @@ void audio_init(void) {
 #endif
 }
 
+#ifdef E32R40T_DEMO_UI
+static uint32_t emulatedFrames=0;
+#ifdef ENABLE_GALAGA
+static uint8_t galagaPublished[sizeof(galagaVideo)];
+static portMUX_TYPE galagaVideoLock=portMUX_INITIALIZER_UNLOCKED;
+static uint32_t galagaVideoSequence=0;
+static uint32_t galagaSpriteChanges=0;
+static void publishGalagaVideo() {
+  portENTER_CRITICAL(&galagaVideoLock);
+  const bool same=!memcmp(galagaPublished+0x0b80,memory+0x0b80,128) &&
+                  !memcmp(galagaPublished+0x1380,memory+0x1380,128) &&
+                  !memcmp(galagaPublished+0x1b80,memory+0x1b80,128);
+  memcpy(galagaPublished,memory,0x800);
+  memcpy(galagaPublished+0x0b80,memory+0x0b80,128);
+  memcpy(galagaPublished+0x1380,memory+0x1380,128);
+  memcpy(galagaPublished+0x1b80,memory+0x1b80,128);
+  if(!same) ++galagaSpriteChanges;
+  ++galagaVideoSequence;
+  portEXIT_CRITICAL(&galagaVideoLock);
+}
+static uint32_t takeGalagaVideo(uint32_t last, bool native, uint32_t &spriteChanges) {
+  const uint32_t until=micros()+2000;
+  while(true) {
+    portENTER_CRITICAL(&galagaVideoLock);
+    const uint32_t seq=galagaVideoSequence;
+    if(!native || seq!=last || (int32_t)(until-micros())<=0) {
+      memcpy(galagaVideo,galagaPublished,0x800);
+      memcpy(galagaVideo+0x0b80,galagaPublished+0x0b80,128);
+      memcpy(galagaVideo+0x1380,galagaPublished+0x1380,128);
+      memcpy(galagaVideo+0x1b80,galagaPublished+0x1b80,128);
+      spriteChanges=galagaSpriteChanges;
+      portEXIT_CRITICAL(&galagaVideoLock);
+      return seq;
+    }
+    portEXIT_CRITICAL(&galagaVideoLock);
+    vTaskDelay(1);
+  }
+}
+#endif
+static void audio_service(void *) {
+  while(true) {
+    snd_transmit();
+    vTaskDelay(2);  // Stay below the 64-sample DMA refill interval at 24 kHz.
+  }
+}
+#endif
+
 void update_screen(void) {
+#ifdef E32R40T_DEMO_UI
+  if (demoRestartPending) demoRestartNow();
+  const bool inMenu=(machine==MCH_MENU);
+  demoPoll(inMenu);
+  const bool wide=!inMenu && demoWide;
+#if defined(E32R40T_PERF_BENCH)
+  if(Serial.available()) {
+    switch(Serial.read()) {
+      case 'n': demoWide=false; break;
+      case 'w': demoWide=true; break;
+      case 'g': if(inMenu) demoLaunch=MCH_GALAGA; break;
+      case 'p': if(inMenu) demoLaunch=MCH_PACMAN; break;
+      case 'd': if(inMenu) demoLaunch=MCH_DIGDUG; break;
+    }
+  }
+#endif
+  static int lastView=-1;
+  const int view=inMenu?0:(wide?2:1);
+  const bool viewChanged=view!=lastView;
+  if(viewChanged) Serial.printf("E32R40T rendering view %d\n",view);
+  if(viewChanged && !inMenu) demoFooter();
+  // The footer occupies only the bottom 30 pixels, outside either game rectangle.
+  tft.beginFrame(wide,viewChanged && inMenu && lastView>=0);
+  if(viewChanged && !inMenu) {
+    // Clear any menu or stale image from the portions outside the new game view.
+    const int top=wide?34:TFT_Y_OFFSET;
+    const int bottom=wide?445:TFT_Y_OFFSET+288;
+    tft.fillRect(0,0,320,top,0);
+    tft.fillRect(0,bottom,320,450-bottom,0);
+    if(!wide) {
+      tft.fillRect(0,top,48,288,0);
+      tft.fillRect(272,top,48,288,0);
+    }
+    tft.beginFrame(wide,false);
+  }
+  lastView=view;
+#endif
   uint32_t t0 = micros();
+#if defined(E32R40T_DEMO_UI) && defined(ENABLE_GALAGA)
+  static uint32_t videoSeq=0, spriteSeq=0, sampled=0, repeated=0, skipped=0;
+  if(MACHINE_IS_GALAGA) {
+    const bool native=!wide && TFT_SPICLK>=80000000;
+    const uint32_t seq=takeGalagaVideo(videoSeq,native,spriteSeq);
+    if(!viewChanged && native && videoSeq) {
+      if(seq==videoSeq) ++repeated;
+      else if(seq-videoSeq>1) skipped+=seq-videoSeq-1;
+    }
+    videoSeq=seq;
+    ++sampled;
+  }
+#endif
 
 #ifdef ENABLE_PACMAN
 PACMAN_BEGIN
@@ -729,7 +863,54 @@ _1942_END
 #define VIDEO_HALF_RATE
 #endif
 
-#ifdef VIDEO_HALF_RATE
+#if defined(E32R40T_DEMO_UI)
+  // Fit Width is capped at 30 redraws/s; an overrun costs video only.
+  // Emulation and audio run on their own clocks.
+  for(int row=0;row<36;++row) {
+    render_line(row);
+    tft.writeRow(frame_buffer,row);
+    if((row+1)%9==0 && row<35) {
+      demoPoll(inMenu);
+      tft.resumeAfterTouch(row+1);
+    }
+  }
+  tft.finishFrame();
+  const uint32_t renderUs=micros()-t0;
+  const uint32_t interval=(wide || TFT_SPICLK<80000000)?33333:16667;
+  static uint32_t nextDraw=0;
+  if(!nextDraw || viewChanged || (int32_t)(t0-nextDraw)>int32_t(interval))
+    nextDraw=t0;
+  nextDraw+=interval;
+  do {
+    vTaskDelay(1);
+    if((int32_t)(nextDraw-micros())>2500) demoPoll(inMenu);
+  } while((int32_t)(nextDraw-micros())>0);
+  static unsigned displayFrames=0;
+  static uint32_t rateStart=0, priorFrames=0, work=0;
+  const uint32_t now=millis();
+  if(!rateStart || viewChanged) {
+    rateStart=now; priorFrames=__atomic_load_n(&emulatedFrames,__ATOMIC_RELAXED);
+    displayFrames=0; work=0;
+  } else {
+    ++displayFrames; work+=renderUs;
+    if(now-rateStart>=4000) {
+      const uint32_t frames=__atomic_load_n(&emulatedFrames,__ATOMIC_RELAXED);
+      Serial.printf("E32R40T %s game=%d ready=%d emu=%.1f Hz video=%.1f fps render=%.2f ms\n",
+        wide?"fit":"native",machine,game_started,
+        (frames-priorFrames)*1000.0/(now-rateStart),
+        displayFrames*1000.0/(now-rateStart),work/(1000.0*displayFrames));
+#ifdef ENABLE_GALAGA
+      static uint32_t pastSpriteSeq=0;
+      if(MACHINE_IS_GALAGA) {
+        Serial.printf("E32R40T Galaga sprite RAM changes %.1f/s LCD sampled=%u native repeat=%u skipped=%u\n",
+            (spriteSeq-pastSpriteSeq)*1000.0/(now-rateStart),sampled,repeated,skipped);
+        pastSpriteSeq=spriteSeq; sampled=repeated=skipped=0;
+      }
+#endif
+      rateStart=now; priorFrames=frames; displayFrames=0; work=0;
+    }
+  }
+#elif defined(VIDEO_HALF_RATE)
   // render and transmit screen in two halfs as the display
   // running at 40Mhz can only update every second 60 hz game frame
   for(int half=0;half<2;half++) {
@@ -784,7 +965,12 @@ _1942_END
 #ifdef ENABLE_GALAGA
   // At half video rate, advance the stars for both emulated frames.
   static const signed char speeds[8] = { -1, -2, -3, 0, 3, 2, 1, 0 };
-#ifdef VIDEO_HALF_RATE
+#if defined(E32R40T_DEMO_UI)
+  const uint32_t current=__atomic_load_n(&emulatedFrames,__ATOMIC_RELAXED);
+  static uint32_t previous=0;
+  stars_scroll_y += (current-previous)*speeds[starcontrol & 7];
+  previous=current;
+#elif defined(VIDEO_HALF_RATE)
   stars_scroll_y += 2*speeds[starcontrol & 7];
 #else
   stars_scroll_y += speeds[starcontrol & 7];
@@ -795,8 +981,35 @@ _1942_END
 void emulation_task(void *p) {
   prepare_emulation();
 
+#if defined(E32R40T_DEMO_UI)
+  uint32_t deadline=micros();
+  unsigned fraction=0, count=0, peak=0, late=0;
+  while(true) {
+    const uint32_t start=micros();
+    emulate_frame();
+#ifdef ENABLE_GALAGA
+    if(MACHINE_IS_GALAGA) publishGalagaVideo();
+#endif
+    __atomic_fetch_add(&emulatedFrames,1,__ATOMIC_RELAXED);
+    const uint32_t elapsed=micros()-start;
+    if(elapsed>peak) peak=elapsed;
+    deadline+=16666;
+    fraction+=2;
+    if(fraction>=3) { ++deadline; fraction-=3; }
+    if((int32_t)(deadline-micros())<=0) ++late;
+    // Leave an idle tick even on a genuine CPU overrun, and bound catch-up.
+    do { vTaskDelay(1); } while((int32_t)(deadline-micros())>0);
+    const uint32_t now=micros();
+    if((int32_t)(now-deadline)>16667) deadline=now;
+    if(++count==240) {
+      Serial.printf("E32R40T emulator peak=%u us late=%u/%u\n",peak,late,count);
+      peak=late=count=0;
+    }
+  }
+#else
   while(1)
     emulate_frame();
+#endif
 }
 
 void setup() {
@@ -811,6 +1024,10 @@ void setup() {
 
   Serial.begin(115200);
   Serial.println("Galagino"); 
+#if defined(E32R40T_CONF)
+  Serial.println("Galagino E32R40T v2.3.3 (4-inch ST7796S)");
+  Serial.printf("E32R40T reset reason: %d\n",(int)esp_reset_reason());
+#endif
 
   Serial.print("ESP-IDF "); 
   Serial.println(ESP_IDF_VERSION, HEX); 
@@ -849,7 +1066,10 @@ void setup() {
   pinMode(BTN_COIN_PIN, INPUT_PULLUP);
 #endif
 
-#ifdef NUNCHUCK_INPUT
+#ifdef E32R40T_DEMO_UI
+  demoLoad();
+  Serial.println("E32R40T initialized touch settings");
+#elif defined(NUNCHUCK_INPUT)
   nunchuckSetup();
 #else
   pinMode(BTN_LEFT_PIN, INPUT_PULLUP);
@@ -862,12 +1082,21 @@ void setup() {
   // initialize audio to default bitrate (24khz unless dkong is
   // the only game installed, then audio will directly be 
   // initialized to dkongs 11765hz)
+#ifdef E32R40T_DEMO_UI
+  Serial.println("E32R40T before audio");
+#endif
   audio_init();
+#ifdef E32R40T_DEMO_UI
+  Serial.println("E32R40T after audio");
+#endif
 
 #ifdef LED_PIN
   leds_init();
 #endif
 
+#ifdef E32R40T_DEMO_UI
+  Serial.println("E32R40T before emulation task");
+#endif
   // let the cpu emulation run on the second core, so the main core
   // can completely focus on video
   xTaskCreatePinnedToCore(
@@ -879,7 +1108,19 @@ void setup() {
       &emulationtask,  /* Task handle. */
       0); /* Core where the task should run */
 
+#ifdef TFT_TOUCH_CS
+  digitalWrite(TFT_TOUCH_CS, HIGH);
+  pinMode(TFT_TOUCH_CS, OUTPUT);
+#endif
+#ifdef E32R40T_DEMO_UI
+  Serial.println("E32R40T before tft.begin");
+#endif
   tft.begin();
+#ifdef E32R40T_DEMO_UI
+  xTaskCreatePinnedToCore(audio_service,"audio service",3072,nullptr,2,nullptr,1);
+  Serial.printf("E32R40T initialized; backlight GPIO=%d, calibration=%s\n",
+    digitalRead(TFT_BL), demoCalibrating?"needed":"loaded");
+#endif
 }
 
 unsigned char buttons_get(void) {
@@ -887,7 +1128,12 @@ unsigned char buttons_get(void) {
   // be implemented by the start button. Whenever the start button 
   // is pressed, a virtual coin button will be sent first 
   unsigned char input_states = 0;
-#ifdef NUNCHUCK_INPUT
+#ifdef E32R40T_DEMO_UI
+  if(machine!=MCH_MENU && !digitalRead(BTN_START_PIN)) cancel_attract_cycle();
+  const unsigned char touch=demoButtons(machine==MCH_MENU);
+  if(touch) return touch;
+  if(machine==MCH_MENU && (demoSettings || demoCalibrating)) return BUTTON_EXTRA;
+#elif defined(NUNCHUCK_INPUT)
   input_states |= getNunchuckInput();
 #endif;
 

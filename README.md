@@ -183,6 +183,36 @@ LED support can be disabled in the configuration if no LEDs are going to be inst
 
 ## Configuration
 
+### LCDWIKI E32R40T 4-inch build (v2.3.3)
+
+The default build remains the 3.5-inch E32R35T. For the 320x480
+LCDWIKI E32R40T (also sold as a Hosyond 4-inch ESP32-32E display),
+use Arduino CLI and ESP32 core 2.0.9:
+
+    arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=huge_app" --build-property "build.extra_flags=-DE32R40T_CONF" --build-path "<4-inch-build-directory>" galagino
+
+On first boot, tap and release each of the three calibration crosses.
+Tap a colored game logo to open the game, then tap START to insert a
+coin and start. Drag from a point in the game area to steer, lift to
+stop, and tap FIRE to shoot or dig. Galaga fires repeatedly while
+steering. MENU returns to the launcher. A stylus or finger works.
+
+The gear opens settings, including ten nonzero volume levels. Pixel Perfect centers the native 224x288
+image; Fit Width draws a 320x411 picture, blending only where a
+destination pixel crosses a source pixel edge. Fit Width refreshes more slowly
+than Pixel Perfect. The 80 MHz SPI setting uses the panel native
+HSPI pin routing; define E32R40T_SAFE_SPI for the 40 MHz fallback. Settings
+and calibration carry across software restarts, not power cycles.
+Transitions back to the menu
+blank the panel before reboot. Each of the three ROMs returns to the
+menu after its first complete attract loop, detected by the recurring
+title-screen marker. START cancels the automatic return.
+Original game startup diagnostics are displayed. The serial banner
+identifies E32R40T v2.3.3. This is not an ESP32-S3 or 480x480 build.
+
+Pin map: https://www.lcdwiki.com/4.0inch_ESP32-32E_Display
+
+
 The Galagino code can be configured through the [galagino/config.h](galagino/config.h)
 file. This is also the place where it's possible to choose between the ILI9341
 controller (default) and the ST7789.

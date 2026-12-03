@@ -236,6 +236,13 @@ static inline void galaga_run_frame(void) {
 
 unsigned char stars_scroll_y = 0;
 
+#ifdef E32R40T_DEMO_UI
+// Snapshot the completed emulated video state, not partially updated live RAM.
+static uint8_t galagaVideo[0x1c00];
+#define GALAGA_VIDEO_RAM galagaVideo
+#else
+#define GALAGA_VIDEO_RAM memory
+#endif
 static inline void galaga_prepare_frame(void) {
   // Do all the preparations to render a screen.
   
@@ -244,7 +251,7 @@ static inline void galaga_prepare_frame(void) {
   /* preprocess sprites */
   active_sprites = 0;
   for(int idx=0;idx<64 && active_sprites<92;idx++) {
-    unsigned char *sprite_base_ptr = memory + 2*(63-idx);
+    unsigned char *sprite_base_ptr = GALAGA_VIDEO_RAM + 2*(63-idx);
     // check if sprite is visible
     if ((sprite_base_ptr[0x1b80 + 1] & 2) == 0) {
       struct sprite_S spr;     
@@ -313,10 +320,10 @@ static inline void galaga_blit_tile(short row, char col) {
   unsigned short addr = tileaddr[row][col];
 
   // skip blank galaga tiles (0x24) in rendering  
-  if(memory[addr] == 0x24) return;
+  if(GALAGA_VIDEO_RAM[addr] == 0x24) return;
   
-  const unsigned short *tile = gg1_9_4l[memory[addr]];
-  const unsigned short *colors = galaga_colormap_tiles[memory[0x400 + addr] & 63];  
+  const unsigned short *tile = gg1_9_4l[GALAGA_VIDEO_RAM[addr]];
+  const unsigned short *colors = galaga_colormap_tiles[GALAGA_VIDEO_RAM[0x400 + addr] & 63];
 
   unsigned short *ptr = frame_buffer + 8*col;
 
@@ -330,6 +337,8 @@ static inline void galaga_blit_tile(short row, char col) {
     }
   }
 }
+
+#undef GALAGA_VIDEO_RAM
 
 // render a single 16x16 sprite. This is called multiple times for
 // double sized sprites. This renders onto a single 224 x 8 tile row

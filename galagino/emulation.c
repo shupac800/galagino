@@ -17,6 +17,27 @@
 
 #define CPU_EMULATION
 #include "emulation.h"
+#ifdef E32R40T_DEMO_UI
+#include "attract_cycle.h"
+static volatile unsigned char attractCancelled=0;
+static AttractCycle attractState;
+void cancel_attract_cycle(void){attractCancelled=1;}
+static int finished_attract_cycle(void) {
+  if(attractCancelled || !game_started) return 0;
+  #define MATCH_TILE_MARKER(t) attract_cycle_tick(&attractState,t,sizeof(t)/sizeof((t)[0]),memory)
+#ifdef ENABLE_PACMAN
+  if(MACHINE_IS_PACMAN) return MATCH_TILE_MARKER(pacmanAttract);
+#endif
+#ifdef ENABLE_GALAGA
+  if(MACHINE_IS_GALAGA) return MATCH_TILE_MARKER(galagaAttract);
+#endif
+#ifdef ENABLE_DIGDUG
+  if(MACHINE_IS_DIGDUG) return MATCH_TILE_MARKER(digdugAttract);
+#endif
+  #undef MATCH_TILE_MARKER
+  return 0;
+}
+#endif
 
 #ifdef ENABLE_DKONG
 #include "i8048.h"
@@ -670,8 +691,17 @@ _1942_BEGIN
 _1942_END 
 #endif  
 
+#ifdef E32R40T_DEMO_UI
+  if(machine!=MCH_MENU && finished_attract_cycle()) {
+    attractCancelled=1;
+    printf("E32R40T completed one attract cycle: game %d\n",machine);
+    emulation_reset();
+    return;
+  }
+#endif
   sof = micros() - sof;
 
+#if !defined(E32R40T_DEMO_UI) || !defined(ARDUINO)
   // It may happen that the emulation runs too slow. It will then miss the
   // vblank notification and in turn will miss a frame and significantly
   // slow down. This risk is only given with Galaga as the emulation of
@@ -690,6 +720,9 @@ _1942_END
   else
     // give a millisecond delay to make the watchdog happy
     vTaskDelay(1);
+#else
+  (void)sof; // 4-inch target paces emulation independently of LCD DMA.
+#endif
 
 #ifdef MASTER_ATTRACT_GAME_TIMEOUT
   if((machine != MCH_MENU) && master_attract_timeout && (millis() - master_attract_timeout > MASTER_ATTRACT_GAME_TIMEOUT)) {

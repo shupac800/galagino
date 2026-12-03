@@ -203,6 +203,9 @@ extern void galaga_trigger_sound_explosion(void);
 extern void dkong_trigger_sound(char);   // 0..15 = sfx, 16.. = mus
 #endif
 extern unsigned char buttons_get(void);
+#ifdef E32R40T_DEMO_UI
+extern void cancel_attract_cycle(void);
+#endif
 #if defined(__cplusplus)
 }
 #endif

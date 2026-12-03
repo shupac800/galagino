@@ -3,8 +3,8 @@
  */
 
 #include <Arduino.h>
-#include "video.h"
 #include "config.h"
+#include "video.h"
 
 static spi_device_interface_config_t if_cfg {
   .command_bits = 0,
@@ -51,7 +51,7 @@ static spi_device_interface_config_t if_cfg {
 #define TFT_HEIGHT 320
 #endif
 
-#ifdef TFT_SCALE
+#if defined(TFT_SCALE) || defined(E32R40T_CONF)
 // the 224x288 game screen is scaled uniformly by TFT_WIDTH/224 to fill the
 // panel width and is centered vertically
 #define SCALED_H          ((288*TFT_WIDTH)/224)
@@ -173,6 +173,10 @@ static const uint8_t init_cmd[] = {
 
 
 Video::Video() {
+#ifdef E32R40T_CONF
+  digitalWrite(TFT_BL, LOW);
+  pinMode(TFT_BL, OUTPUT);
+#endif
   pinMode(TFT_CS, OUTPUT);
   digitalWrite(TFT_CS, HIGH); // Deselect
   pinMode(TFT_DC, OUTPUT);
@@ -189,6 +193,19 @@ Video::Video() {
   // source pixel for each output column
   for(int x=0;x<TFT_WIDTH;x++)
     scale_xmap[x] = (x*224)/TFT_WIDTH;
+#endif
+
+#ifdef E32R40T_CONF
+  for(int i=0;i<2;++i)
+    scale_buffer[i] = (uint16_t*)heap_caps_malloc(MAX_TRANSFER, MALLOC_CAP_DMA);
+  for(int x=0;x<TFT_WIDTH;++x) {
+    scale_xmap[x]=x*7/10;
+    scaleWeight[x]=min(7,10-(x*7)%10);
+  }
+  // Deselect XPT2046 before any LCD traffic (shared bus).
+  digitalWrite(TFT_TOUCH_CS, HIGH);
+  pinMode(TFT_TOUCH_CS, OUTPUT);
+  pinMode(TFT_TOUCH_IRQ, INPUT);
 #endif
 
   // 40Mhz is max possible rate with esp32 via the GPIO matrix, 80Mhz
@@ -221,6 +238,12 @@ Video::Video() {
 }
 
 void Video::begin(void) {
+#ifdef E32R40T_CONF
+  Serial.println("E32R40T before panel initialization");
+#endif
+#ifdef E32R40T_CONF
+  Serial.println("E32R40T LCD initialization");
+#endif
   uint8_t cmd;
   const uint8_t *addr = init_cmd;
   while(cmd = *addr++) {
@@ -252,6 +275,9 @@ void Video::begin(void) {
   setAddrWindow(TFT_X_OFFSET, TFT_Y_OFFSET, 224, 288);
 #endif
 
+#ifdef E32R40T_CONF
+  Serial.println("E32R40T LCD RAM cleared");
+#endif
   // enable backlight if pin is specified
 #ifdef TFT_BL
   pinMode(TFT_BL, OUTPUT);
@@ -260,12 +286,6 @@ void Video::begin(void) {
 }
 
 void Video::write(uint16_t *colors, uint32_t len) {
-  static char dma_active = 0;
-
-  transaction.flags = 0;
-  transaction.length = 16*len; // Length in bits
-  transaction.tx_buffer = dma_buffer;
-
   if(dma_active) {
     spi_transaction_t* r_trans;
     esp_err_t e = spi_device_get_trans_result(handle, &r_trans, portMAX_DELAY);
@@ -273,6 +293,9 @@ void Video::write(uint16_t *colors, uint32_t len) {
       printf("[ERROR] SPI device get trans result failed: %d\n", e);
   }
 
+  transaction.flags = 0;
+  transaction.length = 16*len; // Length in bits
+  transaction.tx_buffer = dma_buffer;
   memcpy(dma_buffer, colors, 2*len);
   esp_err_t e = spi_device_queue_trans(handle, &transaction, portMAX_DELAY);
   if (e != ESP_OK) 
@@ -283,7 +306,53 @@ void Video::write(uint16_t *colors, uint32_t len) {
 
 // write one 224x8 tile row, the rows of a frame must be written in order 0..35
 void Video::writeRow(uint16_t *colors, int row) {
-#ifndef TFT_SCALE
+#ifdef E32R40T_CONF
+  if (!wideView) {
+    write(colors, 224*8);
+    return;
+  }
+  // Separable box coverage. Resample each source line just once,
+  // then interpolate only the output lines crossing a source line.
+  const auto blend = [](uint16_t a, uint16_t b, unsigned wa) {
+    if(a==b) return a;
+    a=__builtin_bswap16(a); b=__builtin_bswap16(b);
+    const unsigned wb=7-wa;
+    const auto div7=[](unsigned n){ return (n*9363u)>>16; };
+    return __builtin_bswap16(
+      (div7((a>>11)*wa+(b>>11)*wb+3)<<11) |
+      (div7(((a>>5)&63)*wa+((b>>5)&63)*wb+3)<<5) |
+      div7((a&31)*wa+(b&31)*wb+3));
+  };
+  for(int r=0;r<8;++r) {
+    const uint16_t *src=colors+224*r;
+    for(int x=0;x<TFT_WIDTH;++x) {
+      const int sx=scale_xmap[x], wx=scaleWeight[x];
+      horizontal[r][x]=wx==7 ? src[sx] : blend(src[sx],src[sx+1],wx);
+    }
+  }
+  const int y0=80*row/7,y1=min(80*(row+1)/7,SCALED_H);
+  uint16_t *dst=scale_buffer[scaleIndex];
+  for(int y=y0;y<y1;++y,dst+=TFT_WIDTH) {
+    const int yy=y*7,src=yy/10-8*row,wy=min(7,10-yy%10);
+    const uint16_t *a=src<0?previousLine:horizontal[src];
+    if(wy==7) memcpy(dst,a,2*TFT_WIDTH);
+    else {
+      const uint16_t *b=horizontal[src+1];
+      for(int x=0;x<TFT_WIDTH;++x) dst[x]=blend(a[x],b[x],wy);
+    }
+  }
+  memcpy(previousLine,horizontal[7],sizeof(previousLine));
+  // The other DMA buffer can transmit while this strip is computed.
+  flushNative();
+  auto &trans=scale_trans[scaleIndex];
+  memset(&trans,0,sizeof(trans));
+  trans.length=(y1-y0)*TFT_WIDTH*16;
+  trans.tx_buffer=scale_buffer[scaleIndex];
+  const esp_err_t status=spi_device_queue_trans(handle,&trans,portMAX_DELAY);
+  dma_active=status==ESP_OK;
+  if(!dma_active) printf("E32R40T scale DMA error %d\n",int(status));
+  scaleIndex^=1;
+#elif !defined(TFT_SCALE)
   write(colors, 224*8);
 #else
   static int idx = 0;        // buffer to be filled next
@@ -329,6 +398,92 @@ void Video::writeRow(uint16_t *colors, int row) {
   idx ^= 1;
 #endif
 }
+
+#ifdef E32R40T_CONF
+void Video::flushNative() {
+  if (!dma_active) return;
+  spi_transaction_t *result;
+  spi_device_get_trans_result(handle, &result, portMAX_DELAY);
+  dma_active = false;
+}
+
+bool Video::readTouch(int &x, int &y) {
+  if (digitalRead(TFT_TOUCH_IRQ) != LOW) return false;
+  if(!touchHandle) {
+    spi_device_interface_config_t tc = {};
+    tc.clock_speed_hz=2000000;
+    tc.mode=0;
+    tc.spics_io_num=-1;
+    tc.queue_size=1;
+    const esp_err_t status=spi_bus_add_device(TFT_SPI_HOST,&tc,&touchHandle);
+    Serial.printf("E32R40T touch SPI device status %d\n",int(status));
+    if(status!=ESP_OK) return false;
+  }
+  flushNative();
+  touchInterrupted=true;
+  digitalWrite(TFT_CS, HIGH);
+  const auto convert = [&](uint8_t cmd)->int {
+    spi_transaction_t t = {};
+    t.flags = SPI_TRANS_USE_TXDATA | SPI_TRANS_USE_RXDATA;
+    t.length = 24;
+    t.tx_data[0] = cmd;  // PD=00: return to PENIRQ mode after conversion
+    digitalWrite(TFT_TOUCH_CS,LOW);
+    const esp_err_t result=spi_device_polling_transmit(touchHandle, &t);
+    digitalWrite(TFT_TOUCH_CS,HIGH);
+    if (result != ESP_OK) return -1;
+    return ((int(t.rx_data[1]) << 8) | t.rx_data[2]) >> 3 & 0xfff;
+  };
+  if (convert(0xd0) < 0) return false; // let the first conversion settle
+  int xs[3], ys[3];
+  for (int i=0;i<3;++i) {
+    xs[i]=convert(0xd0);
+    ys[i]=convert(0x90);
+    if (xs[i]<0 || ys[i]<0) return false;
+  }
+  const auto median = [](int a,int b,int c){return a+b+c-min(a,min(b,c))-max(a,max(b,c));};
+  x=median(xs[0],xs[1],xs[2]);
+  y=median(ys[0],ys[1],ys[2]);
+  return digitalRead(TFT_TOUCH_IRQ)==LOW && x>10 && x<4085 && y>10 && y<4085;
+}
+
+void Video::fillRect(int x,int y,int w,int h,uint16_t color) {
+  flushNative();
+  if (w<=0 || h<=0) return;
+  digitalWrite(TFT_CS,LOW);
+  setAddrWindow(x,y,w,h);
+  // Fit even a full-width four-line strip in the native DMA buffer.
+  const int strips = min(h,4);
+  auto pixels = reinterpret_cast<uint16_t*>(dma_buffer);
+  for (int i=0;i<w*strips;++i) pixels[i]=color;
+  for (int j=0;j<h;j+=strips) {
+    spi_transaction_t trans = {};
+    trans.length = 16*w*min(strips,h-j);
+    trans.tx_buffer = dma_buffer;
+    spi_device_transmit(handle,&trans);
+  }
+}
+
+void Video::beginFrame(bool wide, bool clear) {
+  flushNative();
+  wideView = wide && scale_buffer[0] && scale_buffer[1];
+  if (clear) fillRect(0,0,TFT_WIDTH,TFT_HEIGHT,0);
+  resumeFrame(0);
+}
+
+void Video::resumeAfterTouch(int row) {
+  if(touchInterrupted) resumeFrame(row);
+}
+
+void Video::resumeFrame(int row) {
+  touchInterrupted=false;
+  flushNative();
+  digitalWrite(TFT_CS,LOW);
+  if(wideView) {
+    const int y=80*row/7;
+    setAddrWindow(0,SCALED_Y_OFFSET+y,TFT_WIDTH,SCALED_H-y);
+  } else setAddrWindow(TFT_X_OFFSET,TFT_Y_OFFSET+8*row,224,288-8*row);
+}
+#endif
 
 void Video::sendCommand(uint8_t commandByte, uint8_t *dataBytes, uint8_t numDataBytes) {
   digitalWrite(TFT_CS, LOW);

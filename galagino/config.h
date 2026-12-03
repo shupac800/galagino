@@ -31,12 +31,31 @@
 #include "dip_switches.h"
 
 // #define CHEAP_YELLOW_DISPLAY_CONF
-#define E32R35T_CONF   // LCDwiki 3.5" ESP32-32E display (E32R35T / E32N35T), ST7796U 320x480
+#if !defined(E32R40T_CONF)
+#define E32R35T_CONF   // Default: LCDwiki 3.5" 320x480 ESP32-32E display
+#endif
 
-#if defined(E32R35T_CONF)
+#if defined(E32R35T_CONF) || defined(E32R40T_CONF)
 
-// video config
-#define TFT_SPICLK 80000000   // 80 Mhz, requires the IOMUX pins of the SPI host
+// Both boards use the same ST7796 SPI pinout. The 4-inch touch
+// controller shares this bus and must stay deselected.
+#if defined(E32R40T_CONF)
+// E32R35T and E32R40T share the native HSPI routing. Use the slower
+// fallback if a particular TFT cannot reliably run at 80 MHz.
+#ifdef E32R40T_SAFE_SPI
+#define TFT_SPICLK 40000000
+#else
+#define TFT_SPICLK 80000000
+#endif
+#define TFT_TOUCH_CS 33
+#define TFT_TOUCH_IRQ 36
+#ifndef SINGLE_MACHINE
+#define E32R40T_DEMO_UI
+#undef MASTER_ATTRACT_GAME_TIMEOUT  // title-specific loop markers replace the timer
+#endif
+#else
+#define TFT_SPICLK 80000000   // 80 MHz, requires the IOMUX pins of the SPI host
+#endif
 #define TFT_SPI_HOST HSPI_HOST // IO12-15 are the HSPI IOMUX pins
 
 #define TFT_MISO 12

@@ -13,6 +13,14 @@ public:
   void begin(void);
   void write(uint16_t *colors, uint32_t len);
   void writeRow(uint16_t *colors, int row);
+#ifdef E32R40T_CONF
+  bool readTouch(int &x, int &y);
+  void beginFrame(bool wide, bool clear);
+  void resumeFrame(int row);
+  void resumeAfterTouch(int row);
+  void finishFrame() { flushNative(); }
+  void fillRect(int x, int y, int w, int h, uint16_t color);
+#endif
 
 private:
   void setAddrWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
@@ -20,6 +28,17 @@ private:
   void writeCommand(uint8_t cmd);
   void write8(uint8_t u8);
   void write16(uint16_t u16);
+#ifdef E32R40T_CONF
+  void flushNative();
+  spi_device_handle_t touchHandle = nullptr;
+  bool wideView = false;
+  bool touchInterrupted = false;
+  uint8_t scaleWeight[320];
+  uint8_t scaleIndex = 0;
+  uint16_t previousLine[320];
+  uint16_t horizontal[8][320];
+#endif
+  bool dma_active = false;
 
 protected:
   spi_device_handle_t handle;
